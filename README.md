@@ -1,0 +1,168 @@
+# 企业合同档案管理系统
+
+基于 Vue3 + Element Plus + Python + FastAPI + SQLite 构建的企业合同档案管理系统。
+
+## 功能模块
+
+### 1. 合同分类管理
+- 新增、编辑、删除合同分类
+- 支持分类排序
+- 分类启用/禁用
+
+### 2. 合同档案管理
+- 录入合同信息：合同名称、合作方、签约金额、签约日期、到期日期、合同附件
+- 支持增删改查和状态修改
+- 合同续签、终止、归档操作
+
+### 3. 合作方管理
+- 维护合作企业、联系人、联系方式、所属行业
+- 可启用/禁用信息
+- 用于合同关联绑定
+
+### 4. 合同借阅申请
+- 员工在线提交合同借阅申请
+- 选择合同文件、借阅用途、归还期限
+- 提交等待管理员审批
+
+### 5. 借阅审批管理
+- 管理员查看所有借阅申请
+- 同意/驳回操作
+- 驳回填写原因
+- 审批后登记借阅记录
+
+### 6. 合同续签/终止管理
+- 支持合同续签登记
+- 提前终止操作
+- 归档封存操作
+- 自动更新合同状态
+- 生成合同流水台账
+
+### 7. 合同到期预警与台账记录
+- 临近到期合同自动预警
+- 所有操作生成流水台账
+- 可查询、筛选、导出
+
+### 8. 角色权限管理
+- 超级管理员：全部权限
+- 档案管理员：审批和档案维护
+- 普通员工：仅可申请借阅
+
+### 9. 数据统计查询
+- 按时间、合同类型、合作方统计
+- 合同数量、金额汇总
+- 到期占比排行
+- 支持报表查看和Excel导出
+
+### 10. 系统基础设置
+- 修改登录密码
+- 系统基础参数配置
+- 数据备份
+- 操作日志查看
+
+## 技术栈
+
+### 前端
+- Vue 3
+- Element Plus
+- Vue Router
+- Pinia
+- Axios
+- Vite
+
+### 后端
+- Python 3.11
+- FastAPI
+- SQLite
+- Pydantic
+- python-jose (JWT)
+- openpyxl (Excel导出)
+
+## 项目结构
+
+```
+repo/
+├── backend/                 # 后端代码
+│   ├── app/
+│   │   ├── routers/        # API路由
+│   │   ├── models/         # 数据模型
+│   │   ├── utils/          # 工具函数
+│   │   └── database.py     # 数据库配置
+│   ├── uploads/            # 上传文件目录
+│   ├── main.py             # 应用入口
+│   └── requirements.txt    # Python依赖
+├── frontend/               # 前端代码
+│   ├── src/
+│   │   ├── api/           # API接口
+│   │   ├── components/    # 组件
+│   │   ├── router/        # 路由配置
+│   │   ├── stores/        # 状态管理
+│   │   └── views/         # 页面
+│   ├── public/            # 静态资源
+│   ├── index.html
+│   ├── package.json
+│   └── vite.config.js
+└── db/                     # 数据库
+    └── init_db.py         # 数据库初始化脚本
+```
+
+## 本地开发
+
+### 后端启动
+
+```bash
+cd repo/backend
+pip install -r requirements.txt
+cd ../db
+python init_db.py
+cd ../backend
+uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+### 前端启动
+
+```bash
+cd repo/frontend
+npm install
+npm run dev
+```
+
+## Docker部署
+
+### 构建镜像
+
+```bash
+docker build -t contract-management-system .
+```
+
+### 运行容器
+
+```bash
+docker run -d \
+  --name contract-system \
+  -p 8000:8000 \
+  -v contract_data:/app/db \
+  -v contract_uploads:/app/backend/uploads \
+  contract-management-system
+```
+
+### 访问系统
+
+打开浏览器访问: http://localhost:8000
+
+## 默认账号
+
+| 用户名 | 密码 | 角色 |
+|--------|------|------|
+| admin | admin123 | 超级管理员 |
+| archiver | archiver123 | 档案管理员 |
+| employee | emp123 | 普通员工 |
+
+## API文档
+
+启动后端服务后访问：
+- Swagger UI: http://localhost:8000/docs
+- ReDoc: http://localhost:8000/redoc
+
+## 许可证
+
+MIT License
