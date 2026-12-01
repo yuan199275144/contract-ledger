@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 from ..attachments import attachment_file
 from ..models.schemas import SystemSettingUpdate
-from ..database import BACKUP_DIR, DESKTOP_TOKEN, UPLOAD_DIR, get_db_connection, get_db_path, dict_list_from_rows
+from ..database import BACKUP_DIR, DESKTOP_TOKEN, UPLOAD_DIR, get_db_connection, get_db_path, dict_list_from_rows, write_database_snapshot
 from ..utils.auth import get_current_user, require_permission
 from ..utils.logger import log_operation
 
@@ -136,10 +136,8 @@ def backup_source():
 def write_verified_backup(source_file, directory):
     """从同一数据库快照提取备份数据与附件清单，全部校验后才交给调用方。"""
     snapshot = directory / source_file.name
-    with closing(get_db_connection()) as source, closing(sqlite3.connect(snapshot)) as target:
-        source.backup(target)
-        if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-            raise ValueError('SQLite 完整性检查失败')
+    write_database_snapshot(snapshot)
+    with closing(sqlite3.connect(snapshot)) as target:
         keys = target.execute("""SELECT storage_key FROM attachments UNION
             SELECT attachment_path FROM contracts WHERE COALESCE(attachment_path, '') != '' UNION
             SELECT electronic_attachment_path FROM contracts WHERE COALESCE(electronic_attachment_path, '') != '' UNION

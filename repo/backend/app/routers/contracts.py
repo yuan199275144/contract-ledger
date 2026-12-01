@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from typing import Literal, Optional
 from datetime import datetime, timedelta
 import shutil
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import PureWindowsPath
 from urllib.parse import quote
 from uuid import uuid4
@@ -14,9 +14,23 @@ from ..attachments import SLOT_FIELDS, SLOT_SUFFIXES, attachment_file, default_o
 from ..models.schemas import ContractCreate, ContractUpdate, ContractRenewal, ContractTermination
 from ..database import UPLOAD_DIR, get_db_connection, dict_from_row, dict_list_from_rows
 from ..utils.auth import get_current_user, require_permission
-from ..utils.logger import log_operation, log_contract_operation
+from ..utils.logger import write_operation, log_contract_operation
 
 router = APIRouter(prefix='/api/contracts', tags=['合同管理'])
+
+
+@contextmanager
+def contract_transaction():
+    with closing(get_db_connection()) as conn, conn:
+        conn.execute('BEGIN IMMEDIATE')
+        yield conn
+
+
+def stored_contract(conn, contract_id):
+    row = conn.execute('SELECT * FROM contracts WHERE id=?', (contract_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail='合同不存在')
+    return row
 
 def check_slot(filename, kind):
     if kind and file_slot(filename) != kind:
@@ -194,53 +208,31 @@ async def create_contract(
     user: dict = Depends(require_permission('contract:write'))
 ):
     """创建合同"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    try:
+    with contract_transaction() as conn:
         check_attachment(conn, contract.attachment_path)
         for kind, field in SLOT_FIELDS.items():
             check_attachment(conn, getattr(contract, field), kind)
-    except HTTPException:
-        conn.close()
-        raise
-    
-    # 检查合同编号是否重复
-    cursor.execute('SELECT id FROM contracts WHERE contract_no = ?', (contract.contract_no,))
-    if cursor.fetchone():
-        conn.close()
-        raise HTTPException(status_code=400, detail='合同编号已存在')
-    
-    # 获取合作方名称
-    partner_name = contract.partner_name
-    if contract.partner_id:
-        cursor.execute('SELECT name FROM partners WHERE id = ?', (contract.partner_id,))
-        row = cursor.fetchone()
-        if not row:
-            conn.close()
-            raise HTTPException(status_code=400, detail='所选合作方不存在')
-        partner_name = row[0]
-    
-    try:
-        cursor.execute('''
-            INSERT INTO contracts (contract_no, name, category_id, partner_id, partner_name, amount, 
+        if conn.execute('SELECT id FROM contracts WHERE contract_no=?', (contract.contract_no,)).fetchone():
+            raise HTTPException(status_code=400, detail='合同编号已存在')
+        partner_name = contract.partner_name
+        if contract.partner_id:
+            partner = conn.execute('SELECT name FROM partners WHERE id=?', (contract.partner_id,)).fetchone()
+            if not partner:
+                raise HTTPException(status_code=400, detail='所选合作方不存在')
+            partner_name = partner[0]
+        now = datetime.now().isoformat()
+        contract_id = conn.execute("""
+            INSERT INTO contracts (contract_no, name, category_id, partner_id, partner_name, amount,
                                    sign_date, expire_date, description, attachment_path, electronic_attachment_path,
                                    scan_attachment_path, status, created_by, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
-        ''', (contract.contract_no, contract.name, contract.category_id, contract.partner_id,
+        """, (contract.contract_no, contract.name, contract.category_id, contract.partner_id,
               partner_name, contract.amount, contract.sign_date, contract.expire_date,
               contract.description, contract.attachment_path or None, contract.electronic_attachment_path or None,
-              contract.scan_attachment_path or None, user['id'], datetime.now().isoformat(), datetime.now().isoformat()))
-        contract_id = cursor.lastrowid
-        conn.commit()
-    except Exception as e:
-        conn.close()
-        raise HTTPException(status_code=400, detail=f'创建失败: {str(e)}')
-    
-    # 记录操作日志
-    log_contract_operation(contract_id, '新增', f'新增合同: {contract.name}', operator_id=user['id'])
-    log_operation(user['id'], user['username'], '合同', '新增', f'新增合同: {contract.name}')
-    
-    conn.close()
+              contract.scan_attachment_path or None, user['id'], now, now)).lastrowid
+        description = f'新增合同: {contract.name}'
+        log_contract_operation(conn, contract_id, user, '新增', description)
+        write_operation(conn, user['id'], user['username'], '合同', '新增', description)
     return {'code': 200, 'message': '创建成功', 'data': {'id': contract_id}}
 
 @router.put('/{contract_id}')
@@ -250,53 +242,39 @@ async def update_contract(
     user: dict = Depends(require_permission('contract:write'))
 ):
     """更新合同"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    
-    cursor.execute('BEGIN IMMEDIATE')
-    cursor.execute('''SELECT f.*, stored.status AS stored_status FROM contract_ledger_files f
-                      JOIN contracts stored ON stored.id=f.id WHERE f.id=?''', (contract_id,))
-    existing = dict_from_row(cursor.fetchone())
-    if not existing:
-        conn.close()
-        raise HTTPException(status_code=404, detail='合同不存在')
-    
-    update_fields = []
-    update_values = []
-    changes = contract.model_dump(exclude_unset=True, exclude={'attachment_path', *SLOT_FIELDS.values()})
-    try:
+    with contract_transaction() as conn:
+        row = conn.execute("""SELECT f.*, stored.status AS stored_status FROM contract_ledger_files f
+                              JOIN contracts stored ON stored.id=f.id WHERE f.id=?""", (contract_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail='合同不存在')
+        existing = dict(row)
+        changes = contract.model_dump(exclude_unset=True, exclude={'attachment_path', *SLOT_FIELDS.values()})
         changes.update(changed_attachments(conn, contract, existing))
-    except HTTPException:
-        conn.close()
-        raise
-    if 'partner_id' in changes:
-        if changes['partner_id'] is not None:
-            partner = cursor.execute('SELECT name FROM partners WHERE id=?', (changes['partner_id'],)).fetchone()
-            if not partner:
-                conn.close()
-                raise HTTPException(status_code=400, detail='所选合作方不存在')
-            changes['partner_name'] = partner[0]
-        elif existing['partner_id'] is not None and changes.get('partner_name') == existing['partner_name']:
-            changes['partner_name'] = None
-    if changes.get('status') == 'expired' and existing['stored_status'] == 'active' and existing['status'] == 'expired':
-        del changes['status']
-    for field, value in changes.items():
-        if field in ('name', 'category_id', 'status') and value is None:
-            continue
-        update_fields.append(f'{field} = ?')
-        update_values.append(value)
-    
-    if update_fields:
-        update_fields.append('updated_at = ?')
-        update_values.append(datetime.now().isoformat())
-        update_values.append(contract_id)
-        
-        cursor.execute(f'UPDATE contracts SET {", ".join(update_fields)} WHERE id = ?', update_values)
-    conn.commit()
-    conn.close()
-    
-    log_contract_operation(contract_id, '修改', f'修改合同: {existing["name"]}', operator_id=user['id'])
-    
+        if 'partner_id' in changes:
+            if changes['partner_id'] is not None:
+                partner = conn.execute('SELECT name FROM partners WHERE id=?', (changes['partner_id'],)).fetchone()
+                if not partner:
+                    raise HTTPException(status_code=400, detail='所选合作方不存在')
+                changes['partner_name'] = partner[0]
+            elif existing['partner_id'] is not None and changes.get('partner_name') == existing['partner_name']:
+                changes['partner_name'] = None
+        if changes.get('status') == 'expired' and existing['stored_status'] == 'active' and existing['status'] == 'expired':
+            del changes['status']
+        changed = {}
+        for field, value in changes.items():
+            if field in ('name', 'category_id', 'status') and value is None:
+                continue
+            previous = existing['stored_status'] if field == 'status' else existing[field]
+            if value != previous:
+                changed[field] = value
+        if changed:
+            assignments = ', '.join(f'{field} = ?' for field in changed)
+            conn.execute(f'UPDATE contracts SET {assignments}, updated_at = ? WHERE id = ?',
+                         (*changed.values(), datetime.now().isoformat(), contract_id))
+            description = f'修改合同: {existing["name"]}'
+            if 'name' in changed:
+                description = f'合同更名：{existing["name"]} → {changed["name"]}'
+            log_contract_operation(conn, contract_id, user, '修改', description)
     return {'code': 200, 'message': '更新成功'}
 
 @router.delete('/{contract_id}')
@@ -305,29 +283,18 @@ async def delete_contract(
     user: dict = Depends(require_permission('contract:delete'))
 ):
     """删除合同"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    
-    cursor.execute('SELECT * FROM contracts WHERE id = ?', (contract_id,))
-    existing = dict_from_row(cursor.fetchone())
-    if not existing:
-        conn.close()
-        raise HTTPException(status_code=404, detail='合同不存在')
-    
-    # 旧版本的关联行仅在用户删除对应合同时随之清理。
-    legacy_tables = {row[0] for row in cursor.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('borrow_records', 'borrow_requests')"
-    )}
-    for table in ('borrow_records', 'borrow_requests'):
-        if table in legacy_tables:
-            cursor.execute(f'DELETE FROM {table} WHERE contract_id = ?', (contract_id,))
-    cursor.execute('DELETE FROM contract_logs WHERE contract_id = ?', (contract_id,))
-    cursor.execute('DELETE FROM contracts WHERE id = ?', (contract_id,))
-    conn.commit()
-    conn.close()
-    
-    log_operation(user['id'], user['username'], '合同', '删除', f'删除合同: {existing["name"]}')
-    
+    with contract_transaction() as conn:
+        existing = stored_contract(conn, contract_id)
+        description = f'删除合同: {existing["name"]}'
+        log_contract_operation(conn, contract_id, user, '删除', description)
+        write_operation(conn, user['id'], user['username'], '合同', '删除', description)
+        legacy_tables = {row[0] for row in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('borrow_records', 'borrow_requests')"
+        )}
+        for table in ('borrow_records', 'borrow_requests'):
+            if table in legacy_tables:
+                conn.execute(f'DELETE FROM {table} WHERE contract_id = ?', (contract_id,))
+        conn.execute('DELETE FROM contracts WHERE id = ?', (contract_id,))
     return {'code': 200, 'message': '删除成功'}
 
 @router.post('/upload')
@@ -383,37 +350,20 @@ async def renew_contract(
     user: dict = Depends(require_permission('contract:write'))
 ):
     """合同续签"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    
-    cursor.execute('SELECT * FROM contracts WHERE id = ?', (renewal.contract_id,))
-    existing = dict_from_row(cursor.fetchone())
-    if not existing:
-        conn.close()
-        raise HTTPException(status_code=404, detail='合同不存在')
-    
-    old_expire = existing['expire_date']
-    
-    # 更新合同到期日期
-    cursor.execute('''
-        UPDATE contracts SET expire_date = ?, status = 'active', updated_at = ? WHERE id = ?
-    ''', (renewal.new_expire_date, datetime.now().isoformat(), renewal.contract_id))
-    
-    # 记录续签信息
-    cursor.execute('''
-        INSERT INTO contract_renewals (original_contract_id, renewal_date, old_expire_date, new_expire_date, remarks, operator_id, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    ''', (renewal.contract_id, datetime.now().date().isoformat(), old_expire, renewal.new_expire_date,
-          renewal.remarks, user['id'], datetime.now().isoformat()))
-    
-    conn.commit()
-    
-    # 记录操作日志
-    log_contract_operation(renewal.contract_id, '续签', 
-                           f'合同续签: {old_expire} -> {renewal.new_expire_date}',
-                           old_value=old_expire, new_value=renewal.new_expire_date, operator_id=user['id'])
-    
-    conn.close()
+    with contract_transaction() as conn:
+        existing = stored_contract(conn, renewal.contract_id)
+        old_expire = existing['expire_date']
+        now = datetime.now()
+        conn.execute("UPDATE contracts SET expire_date=?, status='active', updated_at=? WHERE id=?",
+                     (renewal.new_expire_date, now.isoformat(), renewal.contract_id))
+        conn.execute("""INSERT INTO contract_renewals
+            (original_contract_id, renewal_date, old_expire_date, new_expire_date, remarks, operator_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)""", (renewal.contract_id, now.date().isoformat(), old_expire,
+                renewal.new_expire_date, renewal.remarks, user['id'], now.isoformat()))
+        description = f'到期日：{old_expire or "未填写"} → {renewal.new_expire_date}'
+        if renewal.remarks:
+            description += f'；备注：{renewal.remarks}'
+        log_contract_operation(conn, renewal.contract_id, user, '续签', description, old_expire, renewal.new_expire_date)
     return {'code': 200, 'message': '续签成功'}
 
 @router.post('/terminate')
@@ -422,32 +372,16 @@ async def terminate_contract(
     user: dict = Depends(require_permission('contract:write'))
 ):
     """合同终止"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    
-    cursor.execute('SELECT * FROM contracts WHERE id = ?', (termination.contract_id,))
-    existing = dict_from_row(cursor.fetchone())
-    if not existing:
-        conn.close()
-        raise HTTPException(status_code=404, detail='合同不存在')
-    
-    # 更新合同状态
-    cursor.execute('''
-        UPDATE contracts SET status = 'terminated', updated_at = ? WHERE id = ?
-    ''', (datetime.now().isoformat(), termination.contract_id))
-    
-    # 记录终止信息
-    cursor.execute('''
-        INSERT INTO contract_terminations (contract_id, termination_date, reason, operator_id, created_at)
-        VALUES (?, ?, ?, ?, ?)
-    ''', (termination.contract_id, termination.termination_date, termination.reason,
-          user['id'], datetime.now().isoformat()))
-    
-    conn.commit()
-    
-    log_contract_operation(termination.contract_id, '终止', f'合同终止: {termination.reason}', operator_id=user['id'])
-    conn.close()
-    
+    with contract_transaction() as conn:
+        stored_contract(conn, termination.contract_id)
+        now = datetime.now().isoformat()
+        conn.execute("UPDATE contracts SET status='terminated', updated_at=? WHERE id=?", (now, termination.contract_id))
+        conn.execute("""INSERT INTO contract_terminations (contract_id, termination_date, reason, operator_id, created_at)
+            VALUES (?, ?, ?, ?, ?)""", (termination.contract_id, termination.termination_date, termination.reason, user['id'], now))
+        description = f'于 {termination.termination_date} 终止'
+        if termination.reason:
+            description += f'；原因：{termination.reason}'
+        log_contract_operation(conn, termination.contract_id, user, '终止', description)
     return {'code': 200, 'message': '终止成功'}
 
 @router.post('/{contract_id}/archive')
@@ -456,23 +390,10 @@ async def archive_contract(
     user: dict = Depends(require_permission('contract:write'))
 ):
     """合同归档"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    
-    cursor.execute('SELECT * FROM contracts WHERE id = ?', (contract_id,))
-    existing = dict_from_row(cursor.fetchone())
-    if not existing:
-        conn.close()
-        raise HTTPException(status_code=404, detail='合同不存在')
-    
-    cursor.execute('''
-        UPDATE contracts SET status = 'archived', updated_at = ? WHERE id = ?
-    ''', (datetime.now().isoformat(), contract_id))
-    conn.commit()
-    
-    log_contract_operation(contract_id, '归档', f'合同归档', operator_id=user['id'])
-    conn.close()
-    
+    with contract_transaction() as conn:
+        stored_contract(conn, contract_id)
+        conn.execute("UPDATE contracts SET status='archived', updated_at=? WHERE id=?", (datetime.now().isoformat(), contract_id))
+        log_contract_operation(conn, contract_id, user, '归档', '合同归档')
     return {'code': 200, 'message': '归档成功'}
 
 @router.get('/export/excel')

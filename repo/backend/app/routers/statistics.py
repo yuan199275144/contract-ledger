@@ -242,16 +242,17 @@ async def get_contract_logs(
     # 获取分页数据
     offset = (page - 1) * page_size
     cursor.execute(f'''
-        SELECT cl.*, c.name as contract_name, c.contract_no, u.real_name as operator_name
+        SELECT cl.*, c.id IS NOT NULL AS contract_exists
         FROM contract_logs cl
-        LEFT JOIN contract_ledger c ON cl.contract_id = c.id
-        LEFT JOIN users u ON cl.operator_id = u.id
+        LEFT JOIN contracts c ON cl.contract_id = c.id
         WHERE {where_sql}
-        ORDER BY cl.created_at DESC
+        ORDER BY cl.created_at DESC, cl.id DESC
         LIMIT ? OFFSET ?
     ''', params + [page_size, offset])
     
     logs = dict_list_from_rows(cursor.fetchall())
+    for entry in logs:
+        entry['contract_exists'] = bool(entry['contract_exists'])
     conn.close()
     
     return {

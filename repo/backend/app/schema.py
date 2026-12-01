@@ -3,6 +3,8 @@
 创建所有必要的表结构和初始数据
 """
 import hashlib
+from contextlib import closing
+from .contract_history import prepare_contract_history
 from .database import BACKUP_DIR, DATA_DIR, DESKTOP_TOKEN, UPLOAD_DIR, get_db_connection
 
 def hash_password(password: str) -> str:
@@ -13,7 +15,12 @@ def init_database():
     """初始化数据库表结构"""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    conn = get_db_connection()
+    with closing(get_db_connection()) as conn, conn:
+        create_tables(conn)
+    print("数据库表结构创建完成！")
+
+
+def create_tables(conn):
     cursor = conn.cursor()
     cursor.execute('BEGIN IMMEDIATE')
     cursor.execute('''CREATE TABLE IF NOT EXISTS attachments (
@@ -128,22 +135,6 @@ def init_database():
         LEFT JOIN attachments electronic ON electronic.storage_key = stored.electronic_attachment_path
         LEFT JOIN attachments scan ON scan.storage_key = stored.scan_attachment_path''')
 
-    # 创建合同流水台账表
-    cursor.execute('''
-    CREATE TABLE IF NOT EXISTS contract_logs (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        contract_id INTEGER NOT NULL,
-        operation_type VARCHAR(50) NOT NULL,
-        operation_desc TEXT,
-        old_value TEXT,
-        new_value TEXT,
-        operator_id INTEGER,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (contract_id) REFERENCES contracts(id),
-        FOREIGN KEY (operator_id) REFERENCES users(id)
-    )
-    ''')
-    
     # 创建系统设置表
     cursor.execute('''
     CREATE TABLE IF NOT EXISTS system_settings (
@@ -171,41 +162,8 @@ def init_database():
     )
     ''')
     
-    # 创建合同续签记录表
-    cursor.execute('''
-    CREATE TABLE IF NOT EXISTS contract_renewals (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        original_contract_id INTEGER NOT NULL,
-        new_contract_id INTEGER,
-        renewal_date DATE NOT NULL,
-        old_expire_date DATE,
-        new_expire_date DATE,
-        remarks TEXT,
-        operator_id INTEGER,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (original_contract_id) REFERENCES contracts(id),
-        FOREIGN KEY (new_contract_id) REFERENCES contracts(id),
-        FOREIGN KEY (operator_id) REFERENCES users(id)
-    )
-    ''')
-    
-    # 创建合同终止记录表
-    cursor.execute('''
-    CREATE TABLE IF NOT EXISTS contract_terminations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        contract_id INTEGER NOT NULL,
-        termination_date DATE NOT NULL,
-        reason TEXT,
-        operator_id INTEGER,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (contract_id) REFERENCES contracts(id),
-        FOREIGN KEY (operator_id) REFERENCES users(id)
-    )
-    ''')
-    
-    conn.commit()
-    conn.close()
-    print("数据库表结构创建完成！")
+    prepare_contract_history(cursor)
+
 
 def init_default_data():
     """初始化默认数据"""

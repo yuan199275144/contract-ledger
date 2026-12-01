@@ -3,6 +3,7 @@
 """
 import sqlite3
 import os
+from contextlib import closing
 from pathlib import Path
 from typing import List, Dict, Any
 
@@ -21,6 +22,13 @@ def get_db_connection():
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def write_database_snapshot(path):
+    with closing(get_db_connection()) as source, closing(sqlite3.connect(path)) as target:
+        source.backup(target)
+        if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+            raise ValueError('SQLite 完整性检查失败')
 
 def dict_from_row(row: sqlite3.Row) -> Dict[str, Any]:
     """将数据库行转换为字典"""

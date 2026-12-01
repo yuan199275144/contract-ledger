@@ -32,27 +32,22 @@
       </el-descriptions>
     </el-card>
     
-    <el-card style="margin-top: 20px">
+    <el-card v-if="contract.id && hasPermission('statistics:view')" style="margin-top: 20px">
       <template #header>
-        <h2 class="record-log-title"><el-icon><Clock /></el-icon>操作记录</h2>
+        <h2 class="record-log-title"><el-icon><Clock /></el-icon>合同流水</h2>
       </template>
-      <el-table :data="logs" style="width: 100%">
-        <el-table-column prop="operation_type" label="操作类型" width="120" />
-        <el-table-column prop="operation_desc" label="操作描述" />
-        <el-table-column prop="operator_name" label="操作人" width="120" />
-        <el-table-column prop="created_at" label="操作时间" width="180" />
-      </el-table>
+      <ContractEvents :key="contract.id" :contract-id="contract.id" :initial-page-size="50" />
     </el-card>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { getContract } from '@/api/contract'
 import ContractOriginal from '@/components/ContractOriginal.vue'
-import { getContractLogs } from '@/api/statistics'
+import ContractEvents from '@/components/ContractEvents.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -60,7 +55,6 @@ const userStore = useUserStore()
 
 const loading = ref(false)
 const contract = ref({})
-const logs = ref([])
 
 const hasPermission = (permission) => userStore.hasPermission(permission)
 
@@ -83,25 +77,17 @@ const handleEdit = () => {
   router.push(`/contracts?id=${route.params.id}`)
 }
 
-const fetchData = async () => {
+watch(() => route.params.id, async id => {
+  if (!id) return
+  contract.value = {}
   loading.value = true
   try {
-    const res = await getContract(route.params.id)
-    if (res.code === 200) contract.value = res.data
+    const res = await getContract(id)
+    if (id === route.params.id && res.code === 200) contract.value = res.data
   } finally {
-    loading.value = false
+    if (id === route.params.id) loading.value = false
   }
-}
-
-const fetchLogs = async () => {
-  const res = await getContractLogs({ contract_id: route.params.id, page_size: 50 })
-  if (res.code === 200) logs.value = res.data
-}
-
-onMounted(() => {
-  fetchData()
-  fetchLogs()
-})
+}, { immediate: true })
 </script>
 
 <style scoped>
