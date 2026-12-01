@@ -37,8 +37,8 @@ def bundle_python(runtime):
 
 
 def assemble(root, payload, sdk):
-    # A reused staging directory can still contain files from version 1.0.0.
-    retired = root / "windows/installer/retired-1.0.0.txt"
+    # Remove only program files explicitly retired by a previous release.
+    retired = root / "windows/installer/retired-program-files.txt"
     for name in retired.read_text(encoding="ascii").splitlines():
         (payload / name).unlink(missing_ok=True)
     app = payload / "app"

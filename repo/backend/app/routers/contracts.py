@@ -414,10 +414,11 @@ async def archive_contract(
 async def export_contracts(
     name: Optional[str] = None,
     category_id: Optional[int] = None,
+    partner_id: Optional[int] = None,
     status: Optional[str] = None,
     user: dict = Depends(require_permission('statistics:view'))
 ):
-    """导出合同列表到Excel"""
+    """按列表的搜索条件导出匹配的所有合同。"""
     from ..utils.export import export_contracts_to_excel
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -431,6 +432,9 @@ async def export_contracts(
     if category_id:
         where_clauses.append('c.category_id = ?')
         params.append(category_id)
+    if partner_id:
+        where_clauses.append('c.partner_id = ?')
+        params.append(partner_id)
     if status:
         where_clauses.append('c.status = ?')
         params.append(status)

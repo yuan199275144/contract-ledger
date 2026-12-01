@@ -1,88 +1,115 @@
 <template>
-  <div class="contract-list">
-    <el-card>
+  <div class="contract-list contract-ledger-page">
+    <el-card class="contract-ledger-panel">
       <template #header>
-        <div class="card-header">
-          <span>合同列表</span>
-          <div>
-            <el-button type="primary" @click="handleAdd" v-if="hasPermission('contract:write')">
+        <div class="card-header contract-ledger-header">
+          <div class="contract-ledger-heading">
+            <h1 class="contract-ledger-title">合同档案</h1>
+            <span v-if="listState === 'ready'" class="contract-ledger-count">公司合同台账 · 共 {{ pagination.total }} 份</span>
+          </div>
+          <form class="contract-search-pill" role="search" @submit.prevent="handleSearch">
+            <button type="submit" aria-label="搜索合同"><el-icon><Search /></el-icon></button>
+            <input v-model="searchForm.name" type="search" aria-label="合同名称" placeholder="请输入合同名称" @search="handleSearch" />
+          </form>
+          <div class="contract-ledger-actions">
+            <el-button class="contract-ledger-filter-toggle" aria-label="筛选" title="筛选" :aria-expanded="filtersOpen" aria-controls="contract-advanced-filters" @click="filtersOpen = !filtersOpen"><el-icon><Filter /></el-icon></el-button>
+            <el-button class="contract-ledger-export" aria-label="导出" title="导出 Excel" @click="handleExport"><el-icon><Download /></el-icon></el-button>
+            <el-button class="contract-ledger-add" type="primary" @click="handleAdd" v-if="canWrite">
               <el-icon><Plus /></el-icon>新增合同
-            </el-button>
-            <el-button @click="handleExport">
-              <el-icon><Download /></el-icon>导出
             </el-button>
           </div>
         </div>
       </template>
+      <ContractOverviewStrip v-if="hasPermission('statistics:view')" ref="overviewStrip" />
       
       <!-- 搜索表单 -->
-      <el-form :inline="true" :model="searchForm" class="search-form">
-        <el-form-item label="合同名称">
-          <el-input v-model="searchForm.name" placeholder="请输入合同名称" clearable @keyup.enter="handleSearch" />
-        </el-form-item>
-        <el-form-item label="合同分类">
-          <el-select v-model="searchForm.category_id" placeholder="请选择分类" clearable>
-            <el-option v-for="item in categories" :key="item.id" :label="item.name" :value="item.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="合作方">
-          <el-select v-model="searchForm.partner_id" placeholder="请选择合作方" clearable filterable>
-            <el-option v-for="item in partners" :key="item.id" :label="item.name" :value="item.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="searchForm.status" placeholder="请选择状态" clearable>
-            <el-option label="生效中" value="active" />
-            <el-option label="已到期" value="expired" />
-            <el-option label="已终止" value="terminated" />
-            <el-option label="已归档" value="archived" />
-          </el-select>
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="handleSearch">搜索</el-button>
-          <el-button @click="handleReset">重置</el-button>
-        </el-form-item>
+      <el-form v-if="filtersOpen" id="contract-advanced-filters" :inline="true" :model="searchForm" class="contract-ledger-filters" @submit.prevent="handleSearch">
+          <el-form-item label="合同分类" class="contract-ledger-filter-category">
+            <el-select v-model="searchForm.category_id" placeholder="请选择分类" clearable @change="handleSearch">
+              <el-option v-for="item in categories" :key="item.id" :label="item.name" :value="item.id" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="合作方" class="contract-ledger-filter-partner">
+            <el-select v-model="searchForm.partner_id" placeholder="请选择合作方" clearable filterable @change="handleSearch">
+              <el-option v-for="item in partners" :key="item.id" :label="item.name" :value="item.id" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="状态" class="contract-ledger-filter-status">
+            <el-select v-model="searchForm.status" placeholder="请选择状态" clearable @change="handleSearch">
+              <el-option label="生效中" value="active" />
+              <el-option label="已到期" value="expired" />
+              <el-option label="已终止" value="terminated" />
+              <el-option label="已归档" value="archived" />
+            </el-select>
+          </el-form-item>
+          <el-form-item class="contract-ledger-filter-reset">
+            <el-button class="contract-ledger-reset" @click="handleReset">重置</el-button>
+          </el-form-item>
       </el-form>
       
-      <!-- 数据表格 -->
-      <el-table :data="tableData" v-loading="loading" style="width: 100%">
-        <el-table-column prop="contract_no" label="合同编号" width="150" />
-        <el-table-column prop="name" label="合同名称" min-width="200" show-overflow-tooltip />
-        <el-table-column prop="category_name" label="分类" width="100" />
-        <el-table-column prop="partner_name" label="合作方" width="180" show-overflow-tooltip />
-        <el-table-column prop="amount" label="签约金额" width="120">
-          <template #default="{ row }">
-            {{ formatMoney(row.amount) }}
-          </template>
-        </el-table-column>
-        <el-table-column prop="sign_date" label="签约日期" width="120" />
-        <el-table-column prop="expire_date" label="到期日期" width="120" />
-        <el-table-column prop="status" label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="getStatusType(row.status)">{{ getStatusText(row.status) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
-          <template #default="{ row }">
-            <el-button type="primary" link @click="handleView(row)">查看</el-button>
-            <el-button type="primary" link @click="handleEdit(row)" v-if="hasPermission('contract:write')">编辑</el-button>
-            <el-dropdown @command="(cmd) => handleCommand(cmd, row)" v-if="hasPermission('contract:write')">
-              <el-button type="primary" link>更多<el-icon><ArrowDown /></el-icon></el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item command="renew">续签</el-dropdown-item>
-                  <el-dropdown-item command="terminate">终止</el-dropdown-item>
-                  <el-dropdown-item command="archive">归档</el-dropdown-item>
-                  <el-dropdown-item command="delete" divided>删除</el-dropdown-item>
-                </el-dropdown-menu>
+      <section v-if="listState === 'error'" class="contract-ledger-error" role="alert" aria-label="合同列表读取失败">
+        <span>合同列表读取失败，请重试。</span>
+        <el-button native-type="button" @click="fetchData">重新读取合同</el-button>
+      </section>
+      <ContractGallery
+        v-else
+        :rows="tableData"
+        :loading="listState === 'loading'"
+        :total="pagination.total"
+        :filtered="filtered"
+        :can-write="canWrite"
+        :can-delete="canDelete"
+        @add="handleAdd"
+        @view="handleView"
+        @edit="handleEdit"
+        @delete="handleCommand('delete', $event)"
+        @renew="handleCommand('renew', $event)"
+        @terminate="handleCommand('terminate', $event)"
+        @archive="handleCommand('archive', $event)"
+      >
+        <template #table>
+          <el-table :data="tableData" v-loading="listState === 'loading'" row-key="id" class="contract-ledger-table" style="width: 100%">
+            <el-table-column prop="contract_no" label="合同编号" width="150" />
+            <el-table-column prop="name" label="合同名称" min-width="200" show-overflow-tooltip />
+            <el-table-column prop="category_name" label="分类" width="100" />
+            <el-table-column prop="partner_name" label="合作方" width="180" show-overflow-tooltip />
+            <el-table-column prop="amount" label="签约金额" width="120">
+              <template #default="{ row }">
+                {{ formatMoney(row.amount) }}
               </template>
-            </el-dropdown>
-          </template>
-        </el-table-column>
-      </el-table>
+            </el-table-column>
+            <el-table-column prop="sign_date" label="签约日期" width="120" />
+            <el-table-column prop="expire_date" label="到期日期" width="120" />
+            <el-table-column prop="status" label="状态" width="100">
+              <template #default="{ row }">
+                <el-tag :type="getStatusType(row.status)">{{ getStatusText(row.status) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="200" fixed="right">
+              <template #default="{ row }">
+                <el-button type="primary" link @click="handleView(row.id)">查看</el-button>
+                <el-button type="primary" link @click="handleEdit(row)" v-if="canWrite">编辑</el-button>
+                <el-dropdown @command="(cmd) => handleCommand(cmd, row)" v-if="canWrite || canDelete">
+                  <el-button type="primary" link>更多<el-icon><ArrowDown /></el-icon></el-button>
+                  <template #dropdown>
+                    <el-dropdown-menu>
+                      <el-dropdown-item v-if="canWrite" command="renew">续签</el-dropdown-item>
+                      <el-dropdown-item v-if="canWrite" command="terminate">终止</el-dropdown-item>
+                      <el-dropdown-item v-if="canWrite" command="archive">归档</el-dropdown-item>
+                      <el-dropdown-item v-if="canDelete" command="delete" :divided="canWrite">删除</el-dropdown-item>
+                    </el-dropdown-menu>
+                  </template>
+                </el-dropdown>
+              </template>
+            </el-table-column>
+          </el-table>
+        </template>
+      </ContractGallery>
       
       <!-- 分页 -->
       <el-pagination
+        v-if="listState === 'ready' && pagination.total > 10"
+        class="contract-ledger-pagination"
         v-model:current-page="pagination.page"
         v-model:page-size="pagination.pageSize"
         :total="pagination.total"
@@ -90,7 +117,6 @@
         layout="total, sizes, prev, pager, next, jumper"
         @size-change="fetchData"
         @current-change="fetchData"
-        style="margin-top: 20px; justify-content: flex-end"
       />
     </el-card>
     
@@ -180,10 +206,12 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
+import ContractGallery from '@/components/ContractGallery.vue'
+import ContractOverviewStrip from '@/components/ContractOverviewStrip.vue'
 import { getContracts, getContract, createContract, updateContract, deleteContract, renewContract, terminateContract, archiveContract, exportContracts, uploadAttachment } from '@/api/contract'
 import { saveDownload } from '@/api/download'
 import { getCategories } from '@/api/category'
@@ -192,8 +220,9 @@ import { getAllPartners } from '@/api/category'
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
+const overviewStrip = ref(null)
 
-const loading = ref(false)
+const listState = ref('loading')
 const submitLoading = ref(false)
 const renewLoading = ref(false)
 const terminateLoading = ref(false)
@@ -213,6 +242,9 @@ const searchForm = reactive({
   partner_id: null,
   status: ''
 })
+const filtersOpen = ref(false)
+const appliedFilters = ref({})
+const filtered = computed(() => Object.keys(appliedFilters.value).length > 0)
 
 const dialogVisible = ref(false)
 const dialogTitle = ref('新增合同')
@@ -264,6 +296,8 @@ const selectAttachment = (file) => {
 }
 
 const hasPermission = (permission) => userStore.hasPermission(permission)
+const canWrite = computed(() => hasPermission('contract:write'))
+const canDelete = computed(() => hasPermission('contract:delete'))
 
 const formatMoney = (value) => {
   if (!value) return '¥0'
@@ -280,16 +314,21 @@ const getStatusText = (status) => {
   return map[status] || status
 }
 
+let latestListRequest = 0
 const fetchData = async () => {
-  loading.value = true
+  const requestId = ++latestListRequest
+  listState.value = 'loading'
   try {
-    const res = await getContracts({ ...searchForm, page: pagination.page, page_size: pagination.pageSize })
-    if (res.code === 200) {
-      tableData.value = res.data
-      pagination.total = res.total
+    const res = await getContracts({ ...appliedFilters.value, page: pagination.page, page_size: pagination.pageSize })
+    if (requestId !== latestListRequest) return
+    if (res?.code !== 200 || !Array.isArray(res.data) || !Number.isSafeInteger(res.total) || res.total < 0) {
+      throw new Error('合同列表响应无效')
     }
-  } finally {
-    loading.value = false
+    tableData.value = res.data
+    pagination.total = res.total
+    listState.value = 'ready'
+  } catch {
+    if (requestId === latestListRequest) listState.value = 'error'
   }
 }
 
@@ -304,6 +343,8 @@ const fetchPartners = async () => {
 }
 
 const handleSearch = () => {
+  const values = { ...searchForm, name: searchForm.name.trim() }
+  appliedFilters.value = Object.fromEntries(Object.entries(values).filter(([, value]) => value != null && value !== ''))
   pagination.page = 1
   fetchData()
 }
@@ -332,8 +373,13 @@ const handleEdit = (row) => {
   dialogVisible.value = true
 }
 
-const handleView = (row) => {
-  router.push(`/contracts/${row.id}`)
+const handleView = (id) => {
+  router.push(`/contracts/${id}`)
+}
+
+const refreshAfterContractChange = () => {
+  fetchData()
+  overviewStrip.value?.refresh()
 }
 
 const handleSubmit = async () => {
@@ -354,7 +400,7 @@ const handleSubmit = async () => {
       ElMessage.success('创建成功')
     }
     dialogVisible.value = false
-    fetchData()
+    refreshAfterContractChange()
   } finally {
     submitLoading.value = false
   }
@@ -365,7 +411,7 @@ const handleCommand = async (command, row) => {
     ElMessageBox.confirm('确定要删除该合同吗？', '提示', { type: 'warning' }).then(async () => {
       await deleteContract(row.id)
       ElMessage.success('删除成功')
-      fetchData()
+      refreshAfterContractChange()
     })
   } else if (command === 'renew') {
     renewForm.contract_id = row.id
@@ -381,7 +427,7 @@ const handleCommand = async (command, row) => {
     ElMessageBox.confirm('确定要归档该合同吗？', '提示', { type: 'warning' }).then(async () => {
       await archiveContract(row.id)
       ElMessage.success('归档成功')
-      fetchData()
+      refreshAfterContractChange()
     })
   }
 }
@@ -396,7 +442,7 @@ const handleRenew = async () => {
     await renewContract(renewForm)
     ElMessage.success('续签成功')
     renewDialogVisible.value = false
-    fetchData()
+    refreshAfterContractChange()
   } finally {
     renewLoading.value = false
   }
@@ -412,14 +458,14 @@ const handleTerminate = async () => {
     await terminateContract(terminateForm)
     ElMessage.success('终止成功')
     terminateDialogVisible.value = false
-    fetchData()
+    refreshAfterContractChange()
   } finally {
     terminateLoading.value = false
   }
 }
 
 const handleExport = async () => {
-  const blob = await exportContracts(searchForm)
+  const blob = await exportContracts(appliedFilters.value)
   saveDownload(blob, `合同台账_${new Date().toISOString().slice(0, 10)}.xlsx`)
 }
 
@@ -450,5 +496,15 @@ onMounted(async () => {
   margin-top: 10px;
   color: #67C23A;
   font-size: 12px;
+}
+
+.contract-ledger-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  min-height: 130px;
+  color: var(--el-text-color-primary);
 }
 </style>

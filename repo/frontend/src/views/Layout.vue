@@ -1,89 +1,60 @@
 <template>
-  <el-container class="layout-container">
-    <el-aside :width="isCollapse ? '64px' : '220px'" class="layout-aside">
-      <div class="logo">
-        <span v-if="!isCollapse">合同管理系统</span>
-        <span v-else>CM</span>
-      </div>
-      <el-menu
-        :default-active="activeMenu"
-        :collapse="isCollapse"
-        :router="true"
-        background-color="#304156"
-        text-color="#bfcbd9"
-        active-text-color="#409EFF"
-      >
-        <el-menu-item index="/dashboard">
-          <el-icon><HomeFilled /></el-icon>
-          <template #title>工作台</template>
-        </el-menu-item>
-        
-        <el-sub-menu index="contracts-menu">
-          <template #title>
-            <el-icon><Document /></el-icon>
-            <span>合同管理</span>
-          </template>
-          <el-menu-item index="/contracts">合同列表</el-menu-item>
-          <el-menu-item v-if="hasPermission('category:manage')" index="/categories">合同分类</el-menu-item>
-          <el-menu-item v-if="hasPermission('partner:manage')" index="/partners">合作方管理</el-menu-item>
-          <el-menu-item v-if="hasPermission('contract:read')" index="/warnings">到期预警</el-menu-item>
-        </el-sub-menu>
-        
-        <el-menu-item v-if="hasPermission('statistics:view')" index="/logs">
-          <el-icon><Tickets /></el-icon>
-          <template #title>流水台账</template>
-        </el-menu-item>
-        
-        <el-menu-item v-if="hasPermission('statistics:view')" index="/statistics">
-          <el-icon><DataAnalysis /></el-icon>
-          <template #title>数据统计</template>
-        </el-menu-item>
-        
-        <el-sub-menu v-if="hasPermission('settings:manage')" index="system-menu">
-          <template #title>
-            <el-icon><Setting /></el-icon>
-            <span>系统管理</span>
-          </template>
-          <el-menu-item v-if="!userStore.user?.desktop" index="/users">用户管理</el-menu-item>
-          <el-menu-item index="/settings">系统设置</el-menu-item>
-        </el-sub-menu>
-      </el-menu>
-    </el-aside>
-    
-    <el-container>
-      <el-header class="layout-header">
-        <div class="header-left">
-          <el-icon class="collapse-btn" @click="isCollapse = !isCollapse">
-            <component :is="isCollapse ? 'Expand' : 'Fold'" />
-          </el-icon>
+  <div class="workspace-shell" :class="{ 'nav-folded': isCollapse, 'workspace-home': route.name === 'Contracts' }">
+    <aside class="workspace-sidebar">
+      <router-link class="workspace-brand" :to="hasPermission('contract:read') ? '/contracts' : '/dashboard'" aria-label="合同台账首页">
+        <span class="workspace-mark" aria-hidden="true"><el-icon><DocumentCopy /></el-icon></span>
+        <span v-if="!isCollapse">合同台账</span>
+      </router-link>
+      <nav id="workspace-navigation" class="workspace-nav" aria-label="主导航">
+        <router-link
+          v-for="item in visibleNav" :key="item.path" :to="item.path"
+          class="workspace-nav-link" :class="{ active: activeMenu === item.path, 'nav-utility': item.utility }"
+          :aria-current="activeMenu === item.path ? 'page' : undefined"
+          :aria-label="item.label" :title="isCollapse ? item.label : undefined"
+        >
+          <el-icon aria-hidden="true"><component :is="item.icon" /></el-icon>
+          <span v-if="!isCollapse">{{ item.label }}</span>
+          <el-icon v-if="!isCollapse && activeMenu === item.path" class="workspace-active-arrow" aria-hidden="true"><ArrowRight /></el-icon>
+        </router-link>
+      </nav>
+      <footer class="workspace-footer">
+        <div v-if="userStore.user?.desktop" class="workspace-local" aria-label="本机工作区，本机模式" title="本机模式">
+          <span class="workspace-avatar" aria-hidden="true"><el-icon><Monitor /></el-icon><i></i></span>
+          <span v-if="!isCollapse" class="workspace-identity"><strong>本机工作区</strong><small>本机模式</small></span>
         </div>
-        <div class="header-right">
-          <span v-if="userStore.user?.desktop" class="username">{{ userStore.realName }}</span>
-          <el-dropdown v-else @command="handleCommand">
-            <span class="user-info">
-              <el-avatar :size="32" icon="UserFilled" />
-              <span class="username">{{ userStore.realName }}</span>
-              <span class="role-name">({{ userStore.roleName }})</span>
-            </span>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="profile">个人中心</el-dropdown-item>
-                <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+        <el-dropdown v-else trigger="click" @command="handleCommand">
+          <button type="button" class="workspace-account user-info" :aria-label="`账号菜单，${userStore.realName}`">
+            <span class="workspace-avatar" aria-hidden="true"><el-icon><User /></el-icon></span>
+            <span v-if="!isCollapse" class="workspace-identity"><strong>{{ userStore.realName }}</strong><small>{{ userStore.roleName }}</small></span>
+          </button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="profile">个人中心</el-dropdown-item>
+              <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <button class="workspace-nav-toggle" type="button" :aria-label="isCollapse ? '展开侧栏' : '收起侧栏'"
+          :title="isCollapse ? '展开侧栏' : '收起侧栏'" aria-controls="workspace-navigation" :aria-expanded="!isCollapse" @click="isCollapse = !isCollapse">
+          <el-icon aria-hidden="true"><component :is="isCollapse ? 'Expand' : 'Fold'" /></el-icon>
+        </button>
+      </footer>
+    </aside>
+
+    <div class="workspace-body">
+      <header v-if="route.name !== 'Contracts'" class="workspace-header">
+        <div class="workspace-path" aria-label="当前位置">
+          <router-link :to="hasPermission('contract:read') ? '/contracts' : '/dashboard'">工作区</router-link>
+          <i aria-hidden="true">/</i><strong>{{ pageName }}</strong>
         </div>
-      </el-header>
-      
-      <el-main class="layout-main">
-        <router-view />
-      </el-main>
-    </el-container>
-  </el-container>
+      </header>
+      <main class="workspace-main"><router-view /></main>
+    </div>
+  </div>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
@@ -91,88 +62,44 @@ import { useUserStore } from '@/stores/user'
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
+const compact = window.matchMedia('(max-width: 780px)')
+const isCollapse = ref(compact.matches)
+const followWidth = event => { isCollapse.value = event.matches }
+onMounted(() => compact.addEventListener('change', followWidth))
+onBeforeUnmount(() => compact.removeEventListener('change', followWidth))
 
-const isCollapse = ref(false)
+const items = [
+  { path: '/contracts', label: '合同档案', icon: 'Collection', permission: 'contract:read' },
+  { path: '/dashboard', label: '工作台', icon: 'Odometer' },
+  { path: '/warnings', label: '到期预警', icon: 'Bell', permission: 'contract:read' },
+  { path: '/categories', label: '合同分类', icon: 'Folder', permission: 'category:manage' },
+  { path: '/partners', label: '合作方', icon: 'OfficeBuilding', permission: 'partner:manage' },
+  { path: '/statistics', label: '数据统计', icon: 'DataAnalysis', permission: 'statistics:view' },
+  { path: '/logs', label: '流水台账', icon: 'Tickets', permission: 'statistics:view' },
+  { path: '/settings', label: '系统设置', icon: 'Setting', permission: 'settings:manage', utility: true },
+  { path: '/users', label: '用户管理', icon: 'User', permission: 'settings:manage', webOnly: true }
+]
+const hasPermission = permission => userStore.hasPermission(permission)
+const visibleNav = computed(() => items.filter(item =>
+  (!item.webOnly || !userStore.user?.desktop) && (!item.permission || hasPermission(item.permission))
+))
+const activeMenu = computed(() => route.name === 'ContractDetail' ? '/contracts' : route.path)
+const pageName = computed(() => items.find(item => item.path === route.path)?.label || route.meta.title)
 
-const activeMenu = computed(() => route.path)
-
-const hasPermission = (permission) => userStore.hasPermission(permission)
-
-const handleCommand = (command) => {
-  if (command === 'logout') {
-    ElMessageBox.confirm('确定要退出登录吗？', '提示', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    }).then(async () => {
-      await userStore.logout()
-      router.replace('/login')
-    })
-  } else if (command === 'profile') {
-    router.push('/profile')
+async function handleCommand(command) {
+  if (command === 'profile') {
+    await router.push('/profile')
+  } else if (command === 'logout') {
+    try {
+      await ElMessageBox.confirm('确定要退出登录吗？', '提示', {
+        confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning'
+      })
+    } catch (action) {
+      if (action === 'cancel' || action === 'close') return
+      throw action
+    }
+    await userStore.logout()
+    await router.replace('/login')
   }
 }
 </script>
-
-<style scoped>
-.layout-container {
-  height: 100vh;
-}
-
-.layout-aside {
-  background-color: #304156;
-  transition: width 0.3s;
-}
-
-.logo {
-  height: 60px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  font-size: 18px;
-  font-weight: bold;
-  border-bottom: 1px solid #3a4758;
-}
-
-.layout-header {
-  background: #fff;
-  box-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 20px;
-}
-
-.collapse-btn {
-  font-size: 20px;
-  cursor: pointer;
-}
-
-.header-right {
-  display: flex;
-  align-items: center;
-}
-
-.user-info {
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-}
-
-.username {
-  margin-left: 10px;
-  font-size: 14px;
-}
-
-.role-name {
-  margin-left: 5px;
-  font-size: 12px;
-  color: #999;
-}
-
-.layout-main {
-  background: #f0f2f5;
-  padding: 20px;
-}
-</style>

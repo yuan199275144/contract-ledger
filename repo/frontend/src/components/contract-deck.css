@@ -1,0 +1,352 @@
+.fan-stage {
+  --persp: 1500px;
+  position: relative;
+  min-width: 0;
+  height: 100%;
+  z-index: 4;
+  /* Vanishing point at the stage centre keeps every card equally foreshortened. */
+  perspective: var(--persp);
+  perspective-origin: 50% 50%;
+  overflow: visible;
+}
+.fan-ground {
+  position: absolute;
+  left: 2%;
+  right: 4%;
+  bottom: 14%;
+  height: 44px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0,0,0,0.42), transparent 72%);
+  filter: blur(12px);
+  pointer-events: none;
+}
+.fan-track {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+.fan-stage.css-mode .fan-card { pointer-events: auto; }
+.fan-stage:focus-visible {
+  outline: 1px solid rgba(146,214,255,0.55);
+  outline-offset: 6px;
+  border-radius: 18px;
+}
+
+.doc-card, .fan-card {
+  --thick: 20px;
+  --round: 20px;
+  width: 204px;
+  height: 236px;
+  position: relative;
+  color: #eef4fb;
+  transform-style: preserve-3d;
+  background: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+.doc-card.is-hero, .fan-card.is-hero {
+  --round: 24px;
+  width: 248px;
+  height: 208px;
+}
+.doc-slab { position: absolute; inset: 0; transform-style: preserve-3d; }
+.doc-face, .doc-back, .doc-side { position: absolute; pointer-events: none; }
+.doc-back, .doc-side { backface-visibility: hidden; }
+
+.doc-face {
+  inset: 0;
+  pointer-events: auto;
+  border-radius: var(--round);
+  overflow: hidden;
+  isolation: isolate;
+  transform: translateZ(calc(var(--thick) / 2));
+  /*
+   * Frosted glass is lit from the top: bright for the upper two thirds, then
+   * dropping into near-black so the label at the foot stays readable.
+   */
+  background:
+    linear-gradient(
+      174deg,
+      rgba(255, 255, 255, 0.3) 0%,
+      rgba(255, 255, 255, 0.34) 11%,
+      rgba(255, 255, 255, 0.62) 30%,
+      rgba(240, 248, 255, 0.56) 46%,
+      rgba(198, 216, 238, 0.3) 64%,
+      rgba(60, 70, 86, 0.24) 82%,
+      rgba(28, 33, 42, 0.34) 100%
+    ),
+    rgba(214, 230, 248, 0.12);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 26px 44px rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(10px) saturate(124%) brightness(1.08);
+  -webkit-backdrop-filter: blur(10px) saturate(124%) brightness(1.08);
+}
+/* Specular rim sits above the page content so it survives the flat GPU texture. */
+.doc-face::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(255,255,255,0.85) 0, rgba(255,255,255,0.22) 4px, transparent 16px),
+    linear-gradient(270deg, rgba(255,255,255,0.5) 0, rgba(255,255,255,0.1) 3px, transparent 13px),
+    linear-gradient(180deg, rgba(255,255,255,0.62) 0, rgba(255,255,255,0.12) 4px, transparent 14px),
+    linear-gradient(0deg, rgba(255,255,255,0.34) 0, rgba(255,255,255,0.08) 3px, transparent 14px);
+}
+.doc-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    124deg,
+    rgba(255, 255, 255, 0.15) 0%,
+    rgba(255, 255, 255, 0.02) 26%,
+    transparent 48%,
+    rgba(255, 255, 255, 0.06) 66%,
+    transparent 84%
+  );
+}
+
+.accent-green .doc-face {
+  background:
+    linear-gradient(
+      174deg,
+      rgba(56, 252, 148, 0.5) 0%,
+      rgba(16, 240, 104, 0.78) 12%,
+      rgba(4, 224, 92, 0.9) 32%,
+      rgba(0, 198, 80, 0.88) 50%,
+      rgba(0, 158, 64, 0.78) 70%,
+      rgba(0, 86, 34, 0.62) 88%,
+      rgba(0, 40, 16, 0.62) 100%
+    ),
+    rgba(0, 176, 72, 0.32);
+  box-shadow:
+    inset 0 0 0 1px rgba(206, 255, 226, 0.58),
+    inset 0 -1px 0 rgba(206, 255, 226, 0.42),
+    inset 0 26px 44px rgba(224, 255, 238, 0.16),
+    0 0 30px rgba(52, 226, 130, 0.22);
+}
+.accent-green .doc-face::after {
+  background:
+    linear-gradient(90deg, rgba(226,255,238,0.9) 0, rgba(180,255,214,0.22) 4px, transparent 14px),
+    linear-gradient(270deg, rgba(170,255,208,0.44) 0, transparent 12px),
+    linear-gradient(180deg, rgba(228,255,240,0.7) 0, rgba(170,255,208,0.12) 4px, transparent 12px),
+    linear-gradient(0deg, rgba(140,255,190,0.24) 0, transparent 12px);
+}
+
+.doc-back {
+  inset: 0;
+  border-radius: var(--round);
+  transform: translateZ(calc(var(--thick) / -2)) rotateY(180deg);
+  background: linear-gradient(180deg, rgba(120,136,156,0.3), rgba(12,15,20,0.7));
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.1);
+}
+.accent-green .doc-back {
+  background: linear-gradient(180deg, rgba(30,150,86,0.36), rgba(2,40,18,0.72));
+}
+
+/* Glass thickness. Only the leading and top faces really show at this yaw. */
+.doc-side {
+  background: linear-gradient(
+    180deg,
+    rgba(250, 252, 255, 0.82),
+    rgba(176, 192, 212, 0.46) 40%,
+    rgba(34, 40, 50, 0.6)
+  );
+}
+.accent-green .doc-side {
+  background: linear-gradient(
+    180deg,
+    rgba(226, 255, 240, 0.84),
+    rgba(52, 214, 126, 0.52) 42%,
+    rgba(4, 66, 32, 0.64)
+  );
+}
+.side-l, .side-r { width: var(--thick); height: calc(100% - 26px); top: 13px; }
+.side-r {
+  left: 100%;
+  transform-origin: left center;
+  transform: translateZ(calc(var(--thick) / 2)) rotateY(90deg);
+  border-radius: 0 9px 9px 0;
+}
+.side-l {
+  left: 0;
+  transform-origin: left center;
+  transform: translateZ(calc(var(--thick) / -2)) rotateY(-90deg);
+  border-radius: 9px 0 0 9px;
+}
+.side-t, .side-b { height: var(--thick); width: calc(100% - 26px); left: 13px; }
+.side-t {
+  top: 0;
+  transform-origin: center top;
+  transform: translateZ(calc(var(--thick) / 2)) rotateX(-90deg);
+  border-radius: 9px 9px 0 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.94),
+    rgba(206, 220, 238, 0.6) 55%,
+    rgba(120, 136, 158, 0.42)
+  );
+}
+.accent-green .side-t {
+  background: linear-gradient(
+    180deg,
+    rgba(238, 255, 246, 0.96),
+    rgba(120, 250, 178, 0.66) 55%,
+    rgba(20, 180, 96, 0.5)
+  );
+}
+.side-b {
+  bottom: 0;
+  transform-origin: center bottom;
+  transform: translateZ(calc(var(--thick) / 2)) rotateX(90deg);
+  border-radius: 0 0 9px 9px;
+}
+
+/* Summary face */
+.doc-hero {
+  position: absolute;
+  inset: 0;
+  padding: 17px 15px 15px;
+  display: flex;
+  flex-direction: column;
+}
+.hero-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.hero-title { font-size: 16.5px; font-weight: 650; letter-spacing: 0.3px; color: rgba(255,255,255,0.94); }
+.hero-go { font-size: 15px; line-height: 1.1; color: rgba(255,255,255,0.55); }
+.hero-sub {
+  margin-top: 4px;
+  font-family: var(--num);
+  font-size: 11.5px;
+  letter-spacing: 0.7px;
+  color: rgba(255,255,255,0.5);
+}
+.hero-metric { margin-top: auto; display: flex; align-items: baseline; gap: 3px; font-family: var(--num); }
+.hero-metric b { font-size: 40px; font-weight: 600; line-height: 0.9; color: rgba(255,255,255,0.96); }
+.hero-metric i { font-style: normal; font-size: 17px; color: rgba(255,255,255,0.66); }
+.hero-cap { margin-top: 4px; font-size: 11.5px; letter-spacing: 0.4px; color: rgba(255,255,255,0.56); }
+
+/* deck cards: a faint document page, a people badge and the label */
+.doc-page {
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  top: 17%;
+  bottom: 30%;
+  opacity: 0.9;
+}
+.page-head {
+  display: block;
+  height: 6px;
+  margin-bottom: 8px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.72);
+}
+.page-lines { display: grid; gap: 7px; }
+.pl-row { display: flex; gap: 5px; }
+.page-lines i { display: block; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.62); }
+.doc-people {
+  position: absolute;
+  left: 17%;
+  bottom: 25%;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.doc-people svg { width: 15px; height: 11px; fill: rgba(255,255,255,0.72); }
+.doc-people b { font-family: var(--num); font-size: 11px; font-weight: 500; color: rgba(255,255,255,0.8); }
+.doc-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 6.5%;
+  text-align: center;
+  font-size: 11.5px;
+  letter-spacing: 0.5px;
+  color: rgba(255,255,255,0.62);
+  white-space: nowrap;
+}
+.accent-green .doc-label { color: rgba(240,255,246,0.92); }
+/* On the vivid card the page reads as dark ink, not as light. */
+.accent-green .page-head { background: rgba(0, 72, 32, 0.62); }
+.accent-green .page-lines i { background: rgba(0, 78, 36, 0.56); }
+.accent-green .doc-people svg { fill: rgba(228,255,240,0.82); }
+.accent-green .doc-people b { color: rgba(232,255,242,0.88); }
+
+.fan-card {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-style: preserve-3d;
+  transform-origin: 50% 50%;
+  will-change: transform, filter;
+  cursor: pointer;
+}
+/* Hover only previews; selection is what gets the rim light and the glow. */
+.fan-card:hover .doc-face {
+  box-shadow:
+    inset 0 0 0 1px rgba(255,255,255,0.3),
+    inset 0 24px 36px rgba(255,255,255,0.07);
+}
+.fan-card.is-selected .doc-face {
+  box-shadow:
+    inset 0 0 0 1px rgba(255,255,255,0.46),
+    inset 0 26px 40px rgba(255,255,255,0.13),
+    0 0 30px rgba(150,205,255,0.16);
+}
+.fan-card.accent-green:hover .doc-face {
+  box-shadow:
+    inset 0 0 0 1px rgba(210,255,230,0.5),
+    inset 0 24px 36px rgba(224,255,238,0.1);
+}
+.fan-card.accent-green.is-selected .doc-face {
+  box-shadow:
+    inset 0 0 0 1px rgba(214,255,232,0.68),
+    inset 0 26px 40px rgba(224,255,238,0.16),
+    0 0 38px rgba(52,226,130,0.3);
+}
+
+/* The live contract summary occupies the original project-summary slab. */
+.folio-deck {
+  --num: "Segoe UI", "Microsoft YaHei", sans-serif;
+  position: relative; width: 100%; min-width: 0; container-type: inline-size;
+  outline: none; color: #eef4fb;
+}
+.folio-deck:focus-visible { outline: 1px solid rgba(146, 214, 255, .55); outline-offset: -2px; border-radius: 12px; }
+.fan-stage { --persp: 5200px; height: clamp(260px, 60cqw, 440px); overflow: clip; }
+.fan-card {
+  --lift: 0px; --near: 0px; --turn: 0deg;
+  margin: 0; padding: 0; border: 0; text-align: left; font: inherit;
+  filter: drop-shadow(0 0 5px rgba(226,238,252,.12)) drop-shadow(11px 14px 16px rgba(0,0,0,.34));
+  transform: translate(-50%, -50%) translate3d(var(--x), calc(var(--y) + var(--lift)), calc(var(--z) + var(--near)))
+    rotateX(calc(-8deg + var(--tilt-x, 0deg))) rotateY(calc(var(--yaw) + var(--turn) + var(--tilt-y, 0deg))) scale(var(--scale));
+  transition: transform .34s cubic-bezier(.22,.72,.25,1), filter .24s;
+  animation: folio-drift 9s ease-in-out infinite alternate; animation-delay: var(--delay);
+}
+@keyframes folio-drift { from { translate: 0 -1.5px; } to { translate: 0 1.5px; } }
+@media (hover: hover) {
+  .fan-card:not(.is-hero):hover { --lift: -8px; --near: 26px; --turn: -6deg; }
+}
+.fan-card:focus-visible .doc-face { outline: 2px solid #e3fff1; outline-offset: -3px; }
+.doc-label { overflow: hidden; text-overflow: ellipsis; padding-inline: 9px; }
+.hero-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; line-height: 1.32; }
+.hero-sub, .hero-metric b, .doc-people b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doc-people { max-width: 72%; }
+.folio-pager { display: flex; justify-content: center; align-items: center; gap: 13px; padding: 3px 0 8px; }
+.folio-pager button {
+  display: grid; place-items: center; height: 28px; width: 28px; padding: 0; border-radius: 8px;
+  border: 1px solid rgba(214,230,255,.16); color: #cfd8e2; background: rgba(255,255,255,.035);
+  font: 20px/1 "Segoe UI", sans-serif; cursor: pointer;
+}
+.folio-pager button:disabled { opacity: .33; cursor: default; }
+.folio-pager button:hover:enabled { background: rgba(255,255,255,.09); }
+.folio-count { color: #84909f; font: 11px/1 var(--num); font-variant-numeric: tabular-nums; word-spacing: .3em; }
+.folio-count b { color: #e8eef7; }
+.folio-empty { position: absolute; inset: 0; display: grid; place-items: center; color: #919ba9; font-size: 14px; }
+@media (prefers-reduced-motion: reduce) {
+  .fan-card { animation: none; transition: none; }
+  .fan-track { --tilt-y: 0deg; --tilt-x: 0deg; }
+}

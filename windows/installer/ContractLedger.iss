@@ -32,7 +32,7 @@ Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [InstallDelete]
 ; Remove only program files shipped by the older installer.
-#define RetiredFiles FileOpen(SourcePath + "retired-1.0.0.txt")
+#define RetiredFiles FileOpen(SourcePath + "retired-program-files.txt")
 #sub RemoveRetired
   #define public RetiredPath FileRead(RetiredFiles)
   #if RetiredPath != ""

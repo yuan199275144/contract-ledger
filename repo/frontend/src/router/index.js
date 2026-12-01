@@ -11,7 +11,7 @@ const routes = [
   {
     path: '/',
     component: () => import('@/views/Layout.vue'),
-    redirect: '/dashboard',
+    redirect: () => useUserStore().user?.desktop ? '/contracts' : '/dashboard',
     children: [
       {
         path: 'dashboard',
