@@ -68,6 +68,47 @@ button, input, textarea, select { font-family: inherit; }
   background: radial-gradient(ellipse at 50% 96%, #0b131031, transparent 70%), var(--omp-bg);
 }
 .workspace-shell.nav-folded { --rail-width: 58px; }
+.workspace-home { isolation: isolate; }
+.workspace-ambient {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle at 10% 70%, #eef6ff40 .7px, transparent 1.35px),
+    radial-gradient(circle at 20% 40%, #e2edff24 .6px, transparent 1.3px),
+    radial-gradient(circle at 30% 10%, #f3f9ff26 .4px, transparent 1.25px),
+    radial-gradient(circle at 40% 80%, #edf4ff55 .7px, transparent 1.45px),
+    radial-gradient(circle at 60% 20%, #e2edff26 .5px, transparent 1.3px),
+    radial-gradient(circle at 70% 90%, #eef6ff35 .65px, transparent 1.45px),
+    radial-gradient(circle at 80% 60%, #edf4ff55 .7px, transparent 1.4px),
+    radial-gradient(circle at 90% 30%, #e2edff32 .65px, transparent 1.2px);
+}
+.workspace-ambient::before, .workspace-ambient::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.workspace-ambient::before {
+  background:
+    radial-gradient(circle at 52% 72%, #1b7a4408 0 19vmin, transparent 23vmin),
+    radial-gradient(circle at 18% 18%, #1a274411 0 200px, transparent 225px);
+}
+.workspace-ambient::after {
+  --dust-period: 520px;
+  inset: 0 -16px calc(-1 * var(--dust-period));
+  background-size: 680px var(--dust-period);
+  background-image:
+    radial-gradient(circle at 9% 33%, #c8ffd822 1.1px, transparent 2px),
+    radial-gradient(circle at 24% 89%, #c8ffd816 .9px, transparent 1.7px),
+    radial-gradient(circle at 32% 13%, #c8ffd828 1.3px, transparent 2.1px),
+    radial-gradient(circle at 46% 56%, #c8ffd81c 1px, transparent 1.85px),
+    radial-gradient(circle at 61% 74%, #c8ffd812 .7px, transparent 1.4px),
+    radial-gradient(circle at 72% 20%, #c8ffd824 1px, transparent 1.8px),
+    radial-gradient(circle at 87% 49%, #c8ffd81b 1.05px, transparent 1.9px),
+    radial-gradient(circle at 98% 95%, #c8ffd814 .8px, transparent 1.6px);
+}
 .workspace-sidebar {
   position: relative;
   isolation: isolate;
@@ -90,6 +131,30 @@ button, input, textarea, select { font-family: inherit; }
   background: linear-gradient(115deg, transparent 34%, rgba(255,255,255,.095) 50%, transparent 66%);
   background-size: 220% 100%;
   background-position: 64% 0;
+}
+@keyframes workspace-glass-sheen {
+  from { background-position: 140% 0; }
+  to { background-position: -140% 0; }
+}
+@keyframes workspace-glass-breathe {
+  0%, 100% { box-shadow: var(--omp-shadow), inset 0 1px 0 rgba(255,255,255,.06); }
+  50% { box-shadow: 0 18px 50px rgba(61,255,138,.06), inset 0 1px 0 rgba(255,255,255,.1); }
+}
+@keyframes workspace-glow-pulse {
+  0%, 100% { opacity: .75; }
+  50% { opacity: 1; }
+}
+@keyframes workspace-dust-drift {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(8px, calc(-.25 * var(--dust-period))); }
+  75% { transform: translate(-8px, calc(-.75 * var(--dust-period))); }
+  100% { transform: translate(0, calc(-1 * var(--dust-period))); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-sidebar { animation: workspace-glass-breathe 9s ease-in-out infinite; }
+  .workspace-sidebar::before { animation: workspace-glass-sheen 8s linear infinite; opacity: .7; }
+  .workspace-ambient::before { animation: workspace-glow-pulse 5.24s ease-in-out infinite; }
+  .workspace-ambient::after { animation: workspace-dust-drift 64s linear infinite; }
 }
 .workspace-brand {
   display: flex; flex: none; align-items: center; gap: 10px;

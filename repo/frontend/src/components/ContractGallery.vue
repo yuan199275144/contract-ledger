@@ -6,7 +6,7 @@
         <button type="button" :aria-pressed="mode === 'cards'" @click="mode = 'cards'"><el-icon><CopyDocument /></el-icon>卡片</button>
         <button type="button" :aria-pressed="mode === 'table'" @click="mode = 'table'"><el-icon><Grid /></el-icon>表格</button>
       </div>
-      <div v-if="mode === 'cards' && !loading && active" class="gallery-rows" aria-label="按合同分类浏览">
+      <div v-if="mode === 'cards' && !loading && active" ref="directory" class="gallery-rows" aria-label="按合同分类浏览">
         <section v-for="(group, index) in groups" :key="group.name" class="catalog-group">
           <button type="button" class="group-head" :aria-expanded="!collapsed.has(group.name)" @click="toggleGroup(group.name)">
             <i :style="{ backgroundColor: groupColors[index % groupColors.length] }"></i><strong>{{ group.name }}</strong><small>{{ group.records.length }}</small><el-icon><component :is="collapsed.has(group.name) ? 'ArrowRight' : 'ArrowDown'" /></el-icon>
@@ -24,7 +24,7 @@
     <div v-else-if="!active" class="gallery-plain"><el-icon><FolderOpened /></el-icon><p>{{ filtered ? '没有符合条件的合同' : '还没有合同' }}</p><el-button v-if="!filtered && canWrite" type="primary" @click="$emit('add')">新增合同</el-button></div>
     <div v-else class="gallery-panels">
       <section class="gallery-stage-panel" aria-label="合同陈列">
-        <ContractDeck :records="covers" :selected-id="active.id" @select="choose" @open="demo ? demoDetail = true : $emit('view', active.id)" />
+        <ContractDeck :records="covers" :selected-id="active.id" :sample="demo" @select="choose" @overview="mode = 'table'" />
       </section>
       <aside class="gallery-detail" aria-label="所选合同摘要">
         <div class="panel-label"><h2><el-icon><Tickets /></el-icon> 合同详情</h2></div>
@@ -69,7 +69,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import ContractDeck from './ContractDeck.vue'
 import ContractTimeline from './ContractTimeline.vue'
 import './contract-gallery.css'
@@ -80,6 +80,7 @@ const props = defineProps({
 defineEmits(['view','edit','delete','renew','terminate','archive','add'])
 const mode = ref('cards')
 const choice = ref(null)
+const directory = ref(null)
 const demoDetail = ref(false)
 const dateAt = offset => {
   const d = new Date()
@@ -91,7 +92,7 @@ const examples = [
   ['FW-2026-025','年度运维服务协议','服务协议','云川技术服务有限公司',168000,28],
   ['CG-2026-028','办公设备采购合同','采购合同','启辰办公设备有限公司',82600,96],
   ['ZL-2026-026','园区机房租赁合同','租赁合同','青屿园区运营有限公司',240000,180],
-  ['BM-2026-025','项目保密协议','保密协议','远桥科技有限公司',0,238],
+  ['BM-2026-025','项目保密协议','保密协议','远桥科技有限公司',0,18],
   ['XS-2026-026','软件产品销售合同','销售合同','明川信息有限公司',96000,72],
   ['FW-2026-032','园区网络维护协议','服务协议','青屿园区运营有限公司',48000,54],
   ['CG-2026-035','网络设备供货合同','采购合同','云川技术服务有限公司',65200,152],
@@ -124,7 +125,21 @@ const active = computed(() => collection.value.find(r => r.id === choice.value) 
 const covers = computed(() => collection.value.map(r => ({
   id:r.id, title:r.name, number:r.contract_no, party:r.partner_name, category:r.category_name, status:statusLabel(r.status), amount:money(r.amount), due:r.expire_date || '', updated:r.updated_at || ''
 })))
-function choose(id) { choice.value = id }
+async function choose(id) {
+  const record = collection.value.find(row => row.id === id)
+  if (!record) return
+  choice.value = id
+  collapsed.value.delete(record.category_name || '未分类')
+  await nextTick()
+  const list = directory.value
+  const row = list?.querySelector('.catalog-row[aria-pressed="true"]')
+  if (!row) return
+  // Keep selection visible without scrolling the whole window or stealing keyboard focus.
+  const bounds = list.getBoundingClientRect()
+  const selected = row.getBoundingClientRect()
+  if (selected.top < bounds.top) list.scrollTop += selected.top - bounds.top
+  else if (selected.bottom > bounds.bottom) list.scrollTop += selected.bottom - bounds.bottom
+}
 watch(collection, rows => {
   if (!rows.some(r => r.id === choice.value)) choice.value = rows[0]?.id ?? null
 })

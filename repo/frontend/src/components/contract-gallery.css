@@ -24,6 +24,7 @@
 .contract-search-pill input { color:var(--silver); background:none; border:0; outline:0; flex:1; min-width:0; font:inherit; font-size:13px; }
 .contract-search-pill button { display:grid; place-items:center; border:0; color:var(--muted); background:none; padding:7px 8px 7px 1px; cursor:pointer; }
 .contract-search-pill input::placeholder { color:var(--faint); }
+.contract-search-pill kbd { flex:none; padding:2px 5px; border:1px solid var(--line); border-radius:5px; color:var(--faint); font:10px/1.35 "Segoe UI",sans-serif; }
 .contract-ledger-actions { display:flex; align-items:center; gap:6px; }
 .contract-ledger-actions .el-button { margin:0; height:38px; min-width:38px; padding:0 10px; border:1px solid var(--line); border-radius:12px; color:#cbd1dd; background:rgba(255,255,255,.035); }
 .contract-ledger-page .contract-ledger-actions .contract-ledger-add { border-radius:999px; color:#e8eef6; padding:0 15px; background:linear-gradient(180deg,#ffffff10,#ffffff05); border-color:#ffffff21; }
@@ -106,6 +107,20 @@
 .timeline-bar { position:absolute; top:3px; height:16px; padding:0 5px; overflow:hidden; white-space:nowrap; text-align:left; font-size:10px; color:#d4dbe5; background:#ffffff15; border:0; border-radius:7px; cursor:pointer; }
 .timeline-bar[aria-pressed=true] { background:linear-gradient(90deg,#1f8a4c,#3dff8a); color:#062214; }
 .timeline-none { padding:12px 0; color:var(--muted); font-size:12px; }
+.contract-search-pill,.gallery-directory,.gallery-detail {
+  position:relative; isolation:isolate;
+  background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.018)),rgba(10,12,18,.55);
+}
+.contract-search-pill::after,.gallery-directory::after,.gallery-detail::after {
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.09) 50%,transparent 65%);
+  background-size:220% 100%; opacity:.7; z-index:-1;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .contract-search-pill::after,.gallery-directory::after,.gallery-detail::after { animation:workspace-glass-sheen 8s linear infinite; }
+  .gallery-directory { animation:workspace-glass-breathe 7s ease-in-out infinite; }
+  .gallery-detail { animation:workspace-glass-breathe 8.4s ease-in-out .6s infinite; }
+}
 @media(max-width:1440px) { .contract-ledger-page .contract-ledger-panel.el-card { min-height:max(575px,calc(100dvh - 20px)); } }
 @media(max-width:1150px) {
   .contract-ledger-page .contract-ledger-panel.el-card { grid-template-columns:minmax(165px,.85fr) minmax(250px,1.65fr) minmax(195px,1fr); }

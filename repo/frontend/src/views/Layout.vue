@@ -1,5 +1,6 @@
 <template>
   <div class="workspace-shell" :class="{ 'nav-folded': isCollapse, 'workspace-home': route.name === 'Contracts' }">
+    <div v-if="route.name === 'Contracts'" class="workspace-ambient" aria-hidden="true"></div>
     <aside class="workspace-sidebar">
       <router-link class="workspace-brand" :to="hasPermission('contract:read') ? '/contracts' : '/dashboard'" aria-label="合同台账首页">
         <span class="workspace-mark" aria-hidden="true"><el-icon><DocumentCopy /></el-icon></span>

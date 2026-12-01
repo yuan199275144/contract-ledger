@@ -9,7 +9,8 @@
           </div>
           <form class="contract-search-pill" role="search" @submit.prevent="handleSearch">
             <button type="submit" aria-label="搜索合同"><el-icon><Search /></el-icon></button>
-            <input v-model="searchForm.name" type="search" aria-label="合同名称" placeholder="请输入合同名称" @search="handleSearch" />
+            <input ref="searchInput" v-model="searchForm.name" type="search" aria-label="合同名称" placeholder="请输入合同名称" />
+            <kbd aria-hidden="true">Ctrl K</kbd>
           </form>
           <div class="contract-ledger-actions">
             <el-button class="contract-ledger-filter-toggle" aria-label="筛选" title="筛选" :aria-expanded="filtersOpen" aria-controls="contract-advanced-filters" @click="filtersOpen = !filtersOpen"><el-icon><Filter /></el-icon></el-button>
@@ -206,7 +207,7 @@
 </template>
 
 <script setup>
-import { computed, ref, reactive, onMounted } from 'vue'
+import { computed, ref, reactive, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
@@ -221,6 +222,7 @@ const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
 const overviewStrip = ref(null)
+const searchInput = ref(null)
 
 const listState = ref('loading')
 const submitLoading = ref(false)
@@ -342,11 +344,24 @@ const fetchPartners = async () => {
   if (res.code === 200) partners.value = res.data
 }
 
+let searchTimer
 const handleSearch = () => {
+  window.clearTimeout(searchTimer)
   const values = { ...searchForm, name: searchForm.name.trim() }
   appliedFilters.value = Object.fromEntries(Object.entries(values).filter(([, value]) => value != null && value !== ''))
   pagination.page = 1
   fetchData()
+}
+watch(() => searchForm.name, () => {
+  window.clearTimeout(searchTimer)
+  searchTimer = window.setTimeout(handleSearch, 180)
+}, { flush: 'sync' })
+
+function focusSearch(event) {
+  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' || event.isComposing) return
+  if (Array.from(document.querySelectorAll('[aria-modal="true"]')).some(dialog => dialog.getClientRects().length)) return
+  event.preventDefault()
+  searchInput.value?.focus()
 }
 
 const handleReset = () => {
@@ -470,6 +485,7 @@ const handleExport = async () => {
 }
 
 onMounted(async () => {
+  window.addEventListener('keydown', focusSearch)
   fetchData()
   fetchCategories()
   fetchPartners()
@@ -478,6 +494,10 @@ onMounted(async () => {
     handleEdit(res.data)
     router.replace({ path: '/contracts' })
   }
+})
+onBeforeUnmount(() => {
+  window.clearTimeout(searchTimer)
+  window.removeEventListener('keydown', focusSearch)
 })
 </script>
 
