@@ -15,10 +15,10 @@
               <span class="doc-face">
                 <span class="doc-sheen" aria-hidden="true"></span>
                 <span v-if="!record" class="doc-hero">
-                  <span class="hero-head"><span class="hero-title">{{ sample ? '示例档案' : '合同档案' }}</span><span class="hero-go" aria-hidden="true">→</span></span>
+                  <span class="hero-head"><span class="hero-title">合同档案</span><span class="hero-go" aria-hidden="true">→</span></span>
                   <span class="hero-sub">档案总览</span>
                   <span class="hero-metric"><b>{{ records.length }}</b><i>份</i></span>
-                  <span class="hero-cap">{{ sample ? '本页示例' : '本页合同' }}</span>
+                  <span class="hero-cap">本页合同</span>
                 </span>
                 <template v-else>
                   <span class="doc-page" aria-hidden="true">
@@ -55,8 +55,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({
   records: { type: Array, required: true },
-  selectedId: { type: Number, default: null },
-  sample: { type: Boolean, default: false }
+  selectedId: { type: Number, default: null }
 })
 const emit = defineEmits(['select', 'overview'])
 const stage = ref(null)

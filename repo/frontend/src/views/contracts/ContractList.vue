@@ -56,11 +56,9 @@
         v-else
         :rows="tableData"
         :loading="listState === 'loading'"
-        :total="pagination.total"
         :filtered="filtered"
         :can-write="canWrite"
         :can-delete="canDelete"
-        @add="handleAdd"
         @view="handleView"
         @edit="handleEdit"
         @delete="handleCommand('delete', $event)"
@@ -333,8 +331,13 @@ const fetchData = async () => {
     if (res?.code !== 200 || !Array.isArray(res.data) || !Number.isSafeInteger(res.total) || res.total < 0) {
       throw new Error('合同列表响应无效')
     }
-    tableData.value = res.data
     pagination.total = res.total
+    const lastPage = Math.max(1, Math.ceil(res.total / pagination.pageSize))
+    if (pagination.page > lastPage) {
+      pagination.page = lastPage
+      if (res.total > 0) return fetchData()
+    }
+    tableData.value = res.data
     listState.value = 'ready'
   } catch {
     if (requestId === latestListRequest) listState.value = 'error'
