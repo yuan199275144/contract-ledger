@@ -24,9 +24,6 @@ VersionInfoDescription={#ProductName}安装程序
 [Languages]
 Name: "zhcn"; MessagesFile: "{#ChineseMessages}"
 
-[Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-
 [Files]
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -44,4 +41,4 @@ Type: files; Name: "{app}\{#RetiredPath}"
 
 [Icons]
 Name: "{userprograms}\{#ProductName}"; Filename: "{app}\ContractLedger.exe"; WorkingDir: "{app}"
-Name: "{userdesktop}\{#ProductName}"; Filename: "{app}\ContractLedger.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userdesktop}\{#ProductName}"; Filename: "{app}\ContractLedger.exe"; WorkingDir: "{app}"
