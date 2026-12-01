@@ -1,7 +1,7 @@
 <template>
   <div class="dashboard">
     <el-row :gutter="20">
-      <el-col :span="6">
+      <el-col :span="8">
         <el-card class="stat-card" shadow="hover">
           <div class="stat-icon" style="background: #409EFF">
             <el-icon size="28"><Document /></el-icon>
@@ -12,43 +12,7 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
-        <el-card class="stat-card" shadow="hover">
-          <div class="stat-icon" style="background: #67C23A">
-            <el-icon size="28"><CircleCheck /></el-icon>
-          </div>
-          <div class="stat-info">
-            <div class="stat-value">{{ overview.active_contracts }}</div>
-            <div class="stat-label">生效合同</div>
-          </div>
-        </el-card>
-      </el-col>
-      <el-col :span="6">
-        <el-card class="stat-card" shadow="hover">
-          <div class="stat-icon" style="background: #E6A23C">
-            <el-icon size="28"><Warning /></el-icon>
-          </div>
-          <div class="stat-info">
-            <div class="stat-value">{{ overview.warning_contracts }}</div>
-            <div class="stat-label">即将到期</div>
-          </div>
-        </el-card>
-      </el-col>
-      <el-col :span="6">
-        <el-card class="stat-card" shadow="hover">
-          <div class="stat-icon" style="background: #F56C6C">
-            <el-icon size="28"><CircleClose /></el-icon>
-          </div>
-          <div class="stat-info">
-            <div class="stat-value">{{ overview.expired_contracts }}</div>
-            <div class="stat-label">已到期</div>
-          </div>
-        </el-card>
-      </el-col>
-    </el-row>
-
-    <el-row :gutter="20" style="margin-top: 20px">
-      <el-col :span="6">
+      <el-col :span="8">
         <el-card class="stat-card" shadow="hover">
           <div class="stat-icon" style="background: #909399">
             <el-icon size="28"><Money /></el-icon>
@@ -59,7 +23,7 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
+      <el-col :span="8">
         <el-card class="stat-card" shadow="hover">
           <div class="stat-icon" style="background: #9b59b6">
             <el-icon size="28"><Plus /></el-icon>
@@ -70,25 +34,39 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
+    </el-row>
+
+    <el-row :gutter="20" style="margin-top: 20px">
+      <el-col :span="8">
         <el-card class="stat-card" shadow="hover">
-          <div class="stat-icon" style="background: #3498db">
-            <el-icon size="28"><Clock /></el-icon>
+          <div class="stat-icon" style="background: #67C23A">
+            <el-icon size="28"><CircleCheck /></el-icon>
           </div>
           <div class="stat-info">
-            <div class="stat-value">{{ overview.pending_borrows }}</div>
-            <div class="stat-label">待审批借阅</div>
+            <div class="stat-value">{{ overview.active_contracts }}</div>
+            <div class="stat-label">生效合同</div>
           </div>
         </el-card>
       </el-col>
-      <el-col :span="6">
+      <el-col :span="8">
         <el-card class="stat-card" shadow="hover">
-          <div class="stat-icon" style="background: #1abc9c">
-            <el-icon size="28"><Reading /></el-icon>
+          <div class="stat-icon" style="background: #E6A23C">
+            <el-icon size="28"><Warning /></el-icon>
           </div>
           <div class="stat-info">
-            <div class="stat-value">{{ overview.borrowing_count }}</div>
-            <div class="stat-label">借阅中</div>
+            <div class="stat-value">{{ overview.warning_contracts }}</div>
+            <div class="stat-label">即将到期</div>
+          </div>
+        </el-card>
+      </el-col>
+      <el-col :span="8">
+        <el-card class="stat-card" shadow="hover">
+          <div class="stat-icon" style="background: #F56C6C">
+            <el-icon size="28"><CircleClose /></el-icon>
+          </div>
+          <div class="stat-info">
+            <div class="stat-value">{{ overview.expired_contracts }}</div>
+            <div class="stat-label">已到期</div>
           </div>
         </el-card>
       </el-col>

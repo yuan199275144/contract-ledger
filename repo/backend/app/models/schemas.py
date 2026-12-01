@@ -14,13 +14,6 @@ class ContractStatus(str, Enum):
     archived = 'archived'  # 已归档
     pending = 'pending'  # 待审核
 
-class BorrowStatus(str, Enum):
-    pending = 'pending'  # 待审批
-    approved = 'approved'  # 已批准
-    rejected = 'rejected'  # 已驳回
-    borrowed = 'borrowed'  # 借阅中
-    returned = 'returned'  # 已归还
-
 # 基础响应模型
 class BaseResponse(BaseModel):
     code: int = 200
@@ -138,17 +131,6 @@ class ContractUpdate(BaseModel):
     expire_date: Optional[str] = None
     status: Optional[str] = None
     description: Optional[str] = None
-
-# 借阅申请模型
-class BorrowRequestCreate(BaseModel):
-    contract_id: int
-    purpose: str
-    return_date: str
-
-class BorrowApproval(BaseModel):
-    request_id: int
-    approved: bool
-    reject_reason: Optional[str] = None
 
 # 合同续签模型
 class ContractRenewal(BaseModel):

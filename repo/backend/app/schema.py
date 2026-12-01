@@ -111,44 +111,6 @@ def init_database():
                     THEN 'expired' ELSE status END AS status,
                attachment_path, description, created_by, created_at, updated_at FROM contracts''')
 
-    # 创建借阅申请表
-    cursor.execute('''
-    CREATE TABLE IF NOT EXISTS borrow_requests (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        contract_id INTEGER NOT NULL,
-        user_id INTEGER NOT NULL,
-        purpose TEXT NOT NULL,
-        return_date DATE NOT NULL,
-        status VARCHAR(20) DEFAULT 'pending',
-        reject_reason TEXT,
-        approved_by INTEGER,
-        approved_at TIMESTAMP,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (contract_id) REFERENCES contracts(id),
-        FOREIGN KEY (user_id) REFERENCES users(id),
-        FOREIGN KEY (approved_by) REFERENCES users(id)
-    )
-    ''')
-    
-    # 创建借阅记录表
-    cursor.execute('''
-    CREATE TABLE IF NOT EXISTS borrow_records (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        request_id INTEGER NOT NULL,
-        contract_id INTEGER NOT NULL,
-        user_id INTEGER NOT NULL,
-        borrow_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        return_date TIMESTAMP,
-        actual_return_date TIMESTAMP,
-        status VARCHAR(20) DEFAULT 'borrowed',
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (request_id) REFERENCES borrow_requests(id),
-        FOREIGN KEY (contract_id) REFERENCES contracts(id),
-        FOREIGN KEY (user_id) REFERENCES users(id)
-    )
-    ''')
-    
     # 创建合同流水台账表
     cursor.execute('''
     CREATE TABLE IF NOT EXISTS contract_logs (
@@ -248,8 +210,8 @@ def init_default_data():
     # 插入角色数据
     roles_data = [
         ('超级管理员', 'super_admin', '系统最高权限管理员', 'all'),
-        ('档案管理员', 'admin', '负责合同档案管理和审批', 'contract:read,contract:write,contract:delete,borrow:approve,partner:manage,category:manage,statistics:view,settings:manage'),
-        ('普通员工', 'employee', '普通员工，可申请借阅', 'contract:read,borrow:apply,borrow:view')
+        ('档案管理员', 'admin', '负责合同档案管理', 'contract:read,contract:write,contract:delete,partner:manage,category:manage,statistics:view,settings:manage'),
+        ('普通员工', 'employee', '普通员工，可查看合同', 'contract:read')
     ]
     cursor.executemany(
         "INSERT INTO roles (name, code, description, permissions) VALUES (?, ?, ?, ?)",
@@ -302,7 +264,6 @@ def init_default_data():
     settings_data = [
         ('company_name', '企业合同档案管理系统', '公司名称'),
         ('warning_days', '30', '合同到期预警天数'),
-        ('max_borrow_days', '30', '最大借阅天数'),
         ('backup_path', str(BACKUP_DIR), '数据备份路径'),
         ('upload_path', str(UPLOAD_DIR), '文件上传路径')
     ]

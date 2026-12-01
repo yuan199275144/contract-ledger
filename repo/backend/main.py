@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.database import DESKTOP_TOKEN
-from app.routers import auth, categories, partners, contracts, borrow, statistics, users, system
+from app.routers import auth, categories, partners, contracts, statistics, users, system
 from app.schema import init_database, init_default_data
 
 
@@ -21,7 +21,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title='合同台账', version='1.0.0', lifespan=lifespan)
+app = FastAPI(title='合同台账', version='1.0.1', lifespan=lifespan)
 
 if DESKTOP_TOKEN:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1', 'localhost'])
@@ -40,7 +40,7 @@ else:
     app.include_router(users.router)
 
 for router in (auth.router, categories.router, partners.router, contracts.router,
-               borrow.router, statistics.router, system.router):
+               statistics.router, system.router):
     app.include_router(router)
 
 
@@ -65,7 +65,7 @@ if (FRONTEND_DIR / 'index.html').is_file():
 else:
     @app.get('/')
     async def root():
-        return {'message': '企业合同档案管理系统API', 'version': '1.0.0'}
+        return {'message': '企业合同档案管理系统API', 'version': app.version}
 
 
 if __name__ == '__main__':

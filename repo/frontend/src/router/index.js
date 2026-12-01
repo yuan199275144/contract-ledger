@@ -44,24 +44,6 @@ const routes = [
         meta: { title: '合作方管理', icon: 'OfficeBuilding', permission: 'partner:manage' }
       },
       {
-        path: 'borrow/apply',
-        name: 'BorrowApply',
-        component: () => import('@/views/borrow/BorrowApply.vue'),
-        meta: { title: '借阅申请', icon: 'Reading' }
-      },
-      {
-        path: 'borrow/approval',
-        name: 'BorrowApproval',
-        component: () => import('@/views/borrow/BorrowApproval.vue'),
-        meta: { title: '借阅审批', icon: 'Stamp', permission: 'borrow:approve' }
-      },
-      {
-        path: 'borrow/records',
-        name: 'BorrowRecords',
-        component: () => import('@/views/borrow/BorrowRecords.vue'),
-        meta: { title: '借阅记录', icon: 'List' }
-      },
-      {
         path: 'warnings',
         name: 'Warnings',
         component: () => import('@/views/Warnings.vue'),
@@ -98,7 +80,8 @@ const routes = [
         meta: { title: '个人中心', hidden: true }
       }
     ]
-  }
+  },
+  { path: '/:pathMatch(.*)*', redirect: '/dashboard' }
 ]
 
 const router = createRouter({

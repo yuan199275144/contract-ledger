@@ -14,8 +14,6 @@
             <el-option label="续签" value="续签" />
             <el-option label="终止" value="终止" />
             <el-option label="归档" value="归档" />
-            <el-option label="借阅审批" value="借阅审批" />
-            <el-option label="归还" value="归还" />
           </el-select>
         </el-form-item>
         <el-form-item>

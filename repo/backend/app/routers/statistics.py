@@ -49,13 +49,6 @@ async def get_statistics_overview(user: dict = Depends(require_permission('stati
     ''', (month_start.isoformat(),))
     month_new_contracts = cursor.fetchone()[0]
     
-    # 借阅统计
-    cursor.execute("SELECT COUNT(*) FROM borrow_requests WHERE status = 'pending'")
-    pending_borrows = cursor.fetchone()[0]
-    
-    cursor.execute("SELECT COUNT(*) FROM borrow_records WHERE status = 'borrowed'")
-    borrowing_count = cursor.fetchone()[0]
-    
     conn.close()
     
     return {
@@ -66,9 +59,7 @@ async def get_statistics_overview(user: dict = Depends(require_permission('stati
             'expired_contracts': expired_contracts,
             'warning_contracts': warning_contracts,
             'total_amount': total_amount,
-            'month_new_contracts': month_new_contracts,
-            'pending_borrows': pending_borrows,
-            'borrowing_count': borrowing_count
+            'month_new_contracts': month_new_contracts
         }
     }
 

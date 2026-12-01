@@ -20,6 +20,10 @@ security = HTTPBearer(auto_error=False)
 DESKTOP_COOKIE = 'contract_ledger_session'
 DESKTOP_SESSION = secrets.token_urlsafe(32)
 
+def active_permissions(value: Optional[str]) -> str:
+    """旧库可保留原角色定义，接口只使用当前功能的权限。"""
+    return ','.join(p for p in (value or '').split(',') if not p.strip().startswith('borrow:'))
+
 def hash_password(password: str) -> str:
     """密码哈希"""
     return hashlib.sha256(password.encode()).hexdigest()
@@ -79,6 +83,7 @@ def get_current_user(request: Request,
             headers={'WWW-Authenticate': 'Bearer'},
         )
     
+    user['permissions'] = active_permissions(user['permissions'])
     return user
 
 def check_permission(user: Dict[str, Any], permission: str) -> bool:

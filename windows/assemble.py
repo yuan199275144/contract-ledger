@@ -37,6 +37,10 @@ def bundle_python(runtime):
 
 
 def assemble(root, payload, sdk):
+    # A reused staging directory can still contain files from version 1.0.0.
+    retired = root / "windows/installer/retired-1.0.0.txt"
+    for name in retired.read_text(encoding="ascii").splitlines():
+        (payload / name).unlink(missing_ok=True)
     app = payload / "app"
     for name in ["backend", "db"]:
         shutil.copytree(root / "repo" / name, app / name, dirs_exist_ok=True,
@@ -50,7 +54,7 @@ def assemble(root, payload, sdk):
     notices.mkdir(exist_ok=True)
     shutil.copy2(sdk / "LICENSE.txt", notices / "WebView2.txt")
     shutil.copy2(root / "windows/NOTICE.txt", notices / "NOTICE.txt")
-    shutil.copy2(root / "README.md", notices / "original-README.md")
+    shutil.copy2(root / "windows/upstream-README.md", notices / "original-README.md")
     # Preserve license texts for packages used to produce the frontend bundle.
     modules = root / "repo/frontend/node_modules"
     lock = json.loads((root / "repo/frontend/package-lock.json").read_text(encoding="utf-8"))

@@ -30,6 +30,18 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[InstallDelete]
+; Remove only program files shipped by the older installer.
+#define RetiredFiles FileOpen(SourcePath + "retired-1.0.0.txt")
+#sub RemoveRetired
+  #define public RetiredPath FileRead(RetiredFiles)
+  #if RetiredPath != ""
+Type: files; Name: "{app}\{#RetiredPath}"
+  #endif
+#endsub
+#for {0; !FileEof(RetiredFiles); 0} RemoveRetired
+#expr FileClose(RetiredFiles)
+
 [Icons]
 Name: "{userprograms}\{#ProductName}"; Filename: "{app}\ContractLedger.exe"; WorkingDir: "{app}"
 Name: "{userdesktop}\{#ProductName}"; Filename: "{app}\ContractLedger.exe"; WorkingDir: "{app}"; Tasks: desktopicon

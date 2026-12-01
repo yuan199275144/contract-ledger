@@ -260,9 +260,13 @@ async def delete_contract(
         conn.close()
         raise HTTPException(status_code=404, detail='合同不存在')
     
-    # 删除关联的借阅申请和记录
-    cursor.execute('DELETE FROM borrow_records WHERE contract_id = ?', (contract_id,))
-    cursor.execute('DELETE FROM borrow_requests WHERE contract_id = ?', (contract_id,))
+    # 旧版本的关联行仅在用户删除对应合同时随之清理。
+    legacy_tables = {row[0] for row in cursor.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('borrow_records', 'borrow_requests')"
+    )}
+    for table in ('borrow_records', 'borrow_requests'):
+        if table in legacy_tables:
+            cursor.execute(f'DELETE FROM {table} WHERE contract_id = ?', (contract_id,))
     cursor.execute('DELETE FROM contract_logs WHERE contract_id = ?', (contract_id,))
     cursor.execute('DELETE FROM contracts WHERE id = ?', (contract_id,))
     conn.commit()

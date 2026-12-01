@@ -29,16 +29,6 @@
           <el-menu-item v-if="hasPermission('contract:read')" index="/warnings">到期预警</el-menu-item>
         </el-sub-menu>
         
-        <el-sub-menu index="borrow-menu">
-          <template #title>
-            <el-icon><Reading /></el-icon>
-            <span>借阅管理</span>
-          </template>
-          <el-menu-item index="/borrow/apply">借阅申请</el-menu-item>
-          <el-menu-item index="/borrow/records">借阅记录</el-menu-item>
-          <el-menu-item v-if="hasPermission('borrow:approve')" index="/borrow/approval">借阅审批</el-menu-item>
-        </el-sub-menu>
-        
         <el-menu-item v-if="hasPermission('statistics:view')" index="/logs">
           <el-icon><Tickets /></el-icon>
           <template #title>流水台账</template>

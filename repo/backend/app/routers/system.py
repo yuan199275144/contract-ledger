@@ -1,7 +1,7 @@
 """
 系统设置路由模块
 """
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request
 from typing import Optional
 from datetime import datetime
 import sqlite3
@@ -23,7 +23,7 @@ async def get_system_settings(user: dict = Depends(get_current_user)):
     """获取系统设置"""
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute('SELECT setting_key, setting_value, description FROM system_settings')
+    cursor.execute("SELECT setting_key, setting_value, description FROM system_settings WHERE setting_key != 'max_borrow_days'")
     settings = dict_list_from_rows(cursor.fetchall())
     conn.close()
     
@@ -42,7 +42,9 @@ async def update_system_setting(
     """更新系统设置"""
     if DESKTOP_TOKEN and setting.setting_key in ('backup_path', 'upload_path'):
         raise HTTPException(status_code=400, detail='桌面数据目录由启动程序指定')
-    if setting.setting_key in ('warning_days', 'max_borrow_days'):
+    if setting.setting_key == 'max_borrow_days':
+        raise HTTPException(status_code=404, detail='设置项不存在')
+    if setting.setting_key == 'warning_days':
         try:
             days = int(setting.setting_value)
         except ValueError:
@@ -163,7 +165,7 @@ def backup_database(user: dict = Depends(require_permission('settings:manage')))
     return {'code': 200, 'message': '备份成功', 'data': {'backup_file': str(backup_file)}}
 
 @router.get('/info')
-async def get_system_info(user: dict = Depends(get_current_user)):
+async def get_system_info(request: Request, user: dict = Depends(get_current_user)):
     """获取系统信息"""
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -190,6 +192,6 @@ async def get_system_info(user: dict = Depends(get_current_user)):
             'contract_count': contract_count,
             'partner_count': partner_count,
             'category_count': category_count,
-            'version': '1.0.0'
+            'version': request.app.version
         }
     }

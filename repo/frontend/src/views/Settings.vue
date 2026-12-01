@@ -13,9 +13,6 @@
             <el-form-item label="到期预警天数">
               <el-input-number v-model="settingsForm.warning_days" :min="1" :max="365" />
             </el-form-item>
-            <el-form-item label="最大借阅天数">
-              <el-input-number v-model="settingsForm.max_borrow_days" :min="1" :max="365" />
-            </el-form-item>
             <el-form-item>
               <el-button type="primary" @click="handleSaveSettings" :loading="saveLoading">保存设置</el-button>
             </el-form-item>
@@ -81,8 +78,7 @@ const backupLoading = ref(false)
 const backupPath = ref('')
 const settingsForm = reactive({
   company_name: '',
-  warning_days: 30,
-  max_borrow_days: 30
+  warning_days: 30
 })
 const systemInfo = ref({})
 const logs = ref([])

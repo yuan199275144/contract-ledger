@@ -47,4 +47,4 @@ try {
     & "$payload\runtime\python.exe" -B -c "from main import app; import uvicorn, sqlite3; print(app.title, sqlite3.sqlite_version)"
     if ($LASTEXITCODE) { throw 'Offline runtime import failed' }
 } finally { $env:CONTRACT_LEDGER_DATA_DIR = $priorDataDir }
-& "$PSScriptRoot\installer\Build-Installer.ps1" -PayloadDir $payload -OutputDir $OutputDir -Version '1.0.0'
+& "$PSScriptRoot\installer\Build-Installer.ps1" -PayloadDir $payload -OutputDir $OutputDir -Version '1.0.1'

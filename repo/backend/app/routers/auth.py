@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from datetime import timedelta
 from ..models.schemas import UserLogin, BaseResponse, PasswordChange
 from ..database import DESKTOP_TOKEN, get_db_connection, dict_from_row
-from ..utils.auth import DESKTOP_COOKIE, DESKTOP_SESSION, verify_password, create_access_token, get_current_user, hash_password
+from ..utils.auth import DESKTOP_COOKIE, DESKTOP_SESSION, active_permissions, verify_password, create_access_token, get_current_user, hash_password
 from ..utils.logger import log_operation
 
 router = APIRouter(prefix='/api/auth', tags=['认证'])
@@ -73,7 +73,7 @@ async def login(user_login: UserLogin, request: Request):
                 'role_id': user['role_id'],
                 'role_name': user['role_name'],
                 'role_code': user['role_code'],
-                'permissions': user['permissions']
+                'permissions': active_permissions(user['permissions'])
             }
         }
     }
