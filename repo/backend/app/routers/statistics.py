@@ -7,7 +7,6 @@ from datetime import datetime, timedelta
 from fastapi.responses import StreamingResponse
 from ..database import get_db_connection, dict_list_from_rows
 from ..utils.auth import get_current_user, require_permission
-from ..utils.export import export_statistics_to_excel
 
 router = APIRouter(prefix='/api/statistics', tags=['统计查询'])
 
@@ -18,34 +17,35 @@ async def get_statistics_overview(user: dict = Depends(require_permission('stati
     cursor = conn.cursor()
     
     # 合同总数
-    cursor.execute('SELECT COUNT(*) FROM contracts')
+    cursor.execute('SELECT COUNT(*) FROM contract_ledger')
     total_contracts = cursor.fetchone()[0]
     
     # 生效合同数
-    cursor.execute("SELECT COUNT(*) FROM contracts WHERE status = 'active'")
+    cursor.execute("SELECT COUNT(*) FROM contract_ledger WHERE status = 'active'")
     active_contracts = cursor.fetchone()[0]
     
     # 已到期合同数
-    cursor.execute("SELECT COUNT(*) FROM contracts WHERE status = 'expired'")
+    cursor.execute("SELECT COUNT(*) FROM contract_ledger WHERE status = 'expired'")
     expired_contracts = cursor.fetchone()[0]
     
     # 即将到期合同数（30天内）
     today = datetime.now().date()
-    warning_date = today + timedelta(days=30)
+    setting = cursor.execute("SELECT setting_value FROM system_settings WHERE setting_key='warning_days'").fetchone()
+    warning_date = today + timedelta(days=int(setting[0]) if setting else 30)
     cursor.execute('''
-        SELECT COUNT(*) FROM contracts 
+        SELECT COUNT(*) FROM contract_ledger
         WHERE status = 'active' AND expire_date <= ? AND expire_date >= ?
     ''', (warning_date.isoformat(), today.isoformat()))
     warning_contracts = cursor.fetchone()[0]
     
     # 合同总金额
-    cursor.execute('SELECT COALESCE(SUM(amount), 0) FROM contracts')
+    cursor.execute('SELECT COALESCE(SUM(amount), 0) FROM contract_ledger')
     total_amount = cursor.fetchone()[0]
     
     # 本月新增合同数
     month_start = today.replace(day=1)
     cursor.execute('''
-        SELECT COUNT(*) FROM contracts WHERE created_at >= ?
+        SELECT COUNT(*) FROM contract_ledger WHERE created_at >= ?
     ''', (month_start.isoformat(),))
     month_new_contracts = cursor.fetchone()[0]
     
@@ -99,7 +99,7 @@ async def get_statistics_by_category(
                COUNT(c.id) as count,
                COALESCE(SUM(c.amount), 0) as total_amount
         FROM contract_categories cc
-        LEFT JOIN contracts c ON cc.id = c.category_id AND {where_sql}
+        LEFT JOIN contract_ledger c ON cc.id = c.category_id AND {where_sql}
         GROUP BY cc.id, cc.name
         ORDER BY count DESC
     ''', params)
@@ -137,7 +137,7 @@ async def get_statistics_by_partner(
                COUNT(c.id) as count,
                COALESCE(SUM(c.amount), 0) as total_amount
         FROM partners p
-        LEFT JOIN contracts c ON p.id = c.partner_id AND {where_sql}
+        LEFT JOIN contract_ledger c ON p.id = c.partner_id AND {where_sql}
         GROUP BY p.id, p.name
         ORDER BY total_amount DESC
         LIMIT ?
@@ -156,7 +156,7 @@ async def get_statistics_by_status(user: dict = Depends(require_permission('stat
     
     cursor.execute('''
         SELECT status, COUNT(*) as count, COALESCE(SUM(amount), 0) as total_amount
-        FROM contracts
+        FROM contract_ledger
         GROUP BY status
     ''')
     
@@ -181,7 +181,7 @@ async def get_statistics_by_month(
         SELECT strftime('%Y-%m', sign_date) as month,
                COUNT(*) as count,
                COALESCE(SUM(amount), 0) as total_amount
-        FROM contracts
+        FROM contract_ledger
         WHERE strftime('%Y', sign_date) = ?
         GROUP BY strftime('%Y-%m', sign_date)
         ORDER BY month
@@ -208,7 +208,7 @@ async def get_expiry_ranking(
                SUM(CASE WHEN c.status = 'expired' THEN 1 ELSE 0 END) as expired_count,
                ROUND(SUM(CASE WHEN c.status = 'expired' THEN 1 ELSE 0 END) * 100.0 / NULLIF(COUNT(c.id), 0), 2) as expired_rate
         FROM contract_categories cc
-        LEFT JOIN contracts c ON cc.id = c.category_id
+        LEFT JOIN contract_ledger c ON cc.id = c.category_id
         GROUP BY cc.id, cc.name
         HAVING total > 0
         ORDER BY expired_rate DESC
@@ -253,7 +253,7 @@ async def get_contract_logs(
     cursor.execute(f'''
         SELECT cl.*, c.name as contract_name, c.contract_no, u.real_name as operator_name
         FROM contract_logs cl
-        LEFT JOIN contracts c ON cl.contract_id = c.id
+        LEFT JOIN contract_ledger c ON cl.contract_id = c.id
         LEFT JOIN users u ON cl.operator_id = u.id
         WHERE {where_sql}
         ORDER BY cl.created_at DESC
@@ -279,6 +279,7 @@ async def export_statistics(
     user: dict = Depends(require_permission('statistics:view'))
 ):
     """导出统计报表"""
+    from ..utils.export import export_statistics_to_excel
     conn = get_db_connection()
     cursor = conn.cursor()
     
@@ -298,7 +299,7 @@ async def export_statistics(
         cursor.execute(f'''
             SELECT cc.name, COUNT(c.id) as count, COALESCE(SUM(c.amount), 0) as total_amount
             FROM contract_categories cc
-            LEFT JOIN contracts c ON cc.id = c.category_id AND {where_sql}
+            LEFT JOIN contract_ledger c ON cc.id = c.category_id AND {where_sql}
             GROUP BY cc.id, cc.name
             ORDER BY count DESC
         ''', params)

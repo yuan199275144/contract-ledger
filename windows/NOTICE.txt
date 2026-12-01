@@ -1,0 +1,8 @@
+个人合同台账 Windows 版
+
+本程序基于 changyuheng/enterprise-contract-management 的 Vue 前端与 FastAPI 后端构建。
+上游项目 README 标注 MIT License，原文见同目录 original-README.md。
+https://github.com/changyuheng/enterprise-contract-management
+
+CPython 的许可存放在 runtime/LICENSE.txt，第三方 Python 库许可证随各自的
+.dist-info 目录分发。WebView2 SDK 与前端依赖的许可证保存在本目录。

@@ -3,19 +3,22 @@
 """
 import hashlib
 import os
+import secrets
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
 from jose import JWTError, jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from ..database import get_db_connection, dict_from_row
+from ..database import DESKTOP_TOKEN, get_db_connection, dict_from_row
 
 # JWT配置
-SECRET_KEY = os.environ.get('SECRET_KEY', 'contract_management_secret_key_2024')
+SECRET_KEY = os.environ.get('SECRET_KEY') or secrets.token_urlsafe(32)
 ALGORITHM = 'HS256'
 ACCESS_TOKEN_EXPIRE_HOURS = 24
 
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
+DESKTOP_COOKIE = 'contract_ledger_session'
+DESKTOP_SESSION = secrets.token_urlsafe(32)
 
 def hash_password(password: str) -> str:
     """密码哈希"""
@@ -44,33 +47,28 @@ def decode_token(token: str) -> Optional[Dict[str, Any]]:
     except JWTError:
         return None
 
-def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)) -> Dict[str, Any]:
+def get_current_user(request: Request,
+                     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security)) -> Dict[str, Any]:
     """获取当前用户"""
-    token = credentials.credentials
-    payload = decode_token(token)
-    if payload is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='无效的认证令牌',
-            headers={'WWW-Authenticate': 'Bearer'},
-        )
-    
-    user_id = payload.get('sub')
-    if user_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='无效的认证令牌',
-            headers={'WWW-Authenticate': 'Bearer'},
-        )
+    if DESKTOP_TOKEN:
+        cookie = request.cookies.get(DESKTOP_COOKIE, '')
+        if not secrets.compare_digest(cookie.encode(), DESKTOP_SESSION.encode()):
+            raise HTTPException(status_code=401, detail='请从桌面启动合同台账')
+        identity_field, identity = 'username', 'desktop'
+    else:
+        payload = decode_token(credentials.credentials) if credentials else None
+        if not payload or not str(payload.get('sub', '')).isdigit():
+            raise HTTPException(status_code=401, detail='无效的认证令牌', headers={'WWW-Authenticate': 'Bearer'})
+        identity_field, identity = 'id', int(payload['sub'])
     
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute('''
+    cursor.execute(f'''
         SELECT u.*, r.name as role_name, r.code as role_code, r.permissions
         FROM users u
         LEFT JOIN roles r ON u.role_id = r.id
-        WHERE u.id = ? AND u.status = 1
-    ''', (int(user_id),))
+        WHERE u.{identity_field} = ? AND u.status = 1
+    ''', (identity,))
     user = dict_from_row(cursor.fetchone())
     conn.close()
     

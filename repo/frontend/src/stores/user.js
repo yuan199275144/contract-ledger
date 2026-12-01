@@ -1,14 +1,13 @@
 import { defineStore } from 'pinia'
-import { login, logout, getCurrentUser } from '@/api/auth'
+import { login, logout, getCurrentUser, startDesktopSession } from '@/api/auth'
 
 export const useUserStore = defineStore('user', {
   state: () => ({
-    token: localStorage.getItem('token') || '',
-    user: JSON.parse(localStorage.getItem('user') || 'null')
+    user: null
   }),
 
   getters: {
-    isLoggedIn: (state) => !!state.token && !!state.user,
+    isLoggedIn: (state) => !!state.user,
     username: (state) => state.user?.username || '',
     realName: (state) => state.user?.real_name || '',
     roleCode: (state) => state.user?.role_code || '',
@@ -17,39 +16,40 @@ export const useUserStore = defineStore('user', {
   },
 
   actions: {
+    async restoreSession(desktopToken) {
+      if (desktopToken !== null) {
+        this.clearSession()
+        sessionStorage.setItem('desktop', '1')
+        await startDesktopSession(desktopToken)
+      }
+      try {
+        this.user = (await getCurrentUser()).data
+      } catch (error) {
+        if (![401, 403].includes(error.response?.status) || sessionStorage.getItem('desktop')) {
+          throw error
+        }
+        this.clearSession()
+      }
+    },
+
     async login(loginData) {
       const res = await login(loginData)
       if (res.code === 200) {
-        this.token = res.data.token
         this.user = res.data.user
         localStorage.setItem('token', res.data.token)
-        localStorage.setItem('user', JSON.stringify(res.data.user))
       }
       return res
     },
 
     async logout() {
-      try {
-        await logout()
-      } catch (e) {
-        // ignore
-      }
-      this.token = ''
+      await logout()
+      this.clearSession()
+    },
+
+    clearSession() {
       this.user = null
       localStorage.removeItem('token')
       localStorage.removeItem('user')
-    },
-
-    async fetchUserInfo() {
-      try {
-        const res = await getCurrentUser()
-        if (res.code === 200) {
-          this.user = res.data
-          localStorage.setItem('user', JSON.stringify(res.data))
-        }
-      } catch (e) {
-        this.logout()
-      }
     },
 
     hasPermission(permission) {

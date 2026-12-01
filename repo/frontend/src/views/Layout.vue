@@ -54,7 +54,7 @@
             <el-icon><Setting /></el-icon>
             <span>系统管理</span>
           </template>
-          <el-menu-item index="/users">用户管理</el-menu-item>
+          <el-menu-item v-if="!userStore.user?.desktop" index="/users">用户管理</el-menu-item>
           <el-menu-item index="/settings">系统设置</el-menu-item>
         </el-sub-menu>
       </el-menu>
@@ -68,7 +68,8 @@
           </el-icon>
         </div>
         <div class="header-right">
-          <el-dropdown @command="handleCommand">
+          <span v-if="userStore.user?.desktop" class="username">{{ userStore.realName }}</span>
+          <el-dropdown v-else @command="handleCommand">
             <span class="user-info">
               <el-avatar :size="32" icon="UserFilled" />
               <span class="username">{{ userStore.realName }}</span>
@@ -113,9 +114,9 @@ const handleCommand = (command) => {
       confirmButtonText: '确定',
       cancelButtonText: '取消',
       type: 'warning'
-    }).then(() => {
-      userStore.logout()
-      router.push('/login')
+    }).then(async () => {
+      await userStore.logout()
+      router.replace('/login')
     })
   } else if (command === 'profile') {
     router.push('/profile')

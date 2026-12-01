@@ -4,10 +4,15 @@
 from fastapi import APIRouter, HTTPException, Depends
 from typing import Optional
 from datetime import datetime
-import os
-import shutil
+import sqlite3
+import zipfile
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+from ..attachments import attachment_file
 from ..models.schemas import SystemSettingUpdate
-from ..database import get_db_connection, dict_from_row, dict_list_from_rows
+from ..database import BACKUP_DIR, DESKTOP_TOKEN, UPLOAD_DIR, get_db_connection, get_db_path, dict_list_from_rows
 from ..utils.auth import get_current_user, require_permission
 from ..utils.logger import log_operation
 
@@ -24,6 +29,8 @@ async def get_system_settings(user: dict = Depends(get_current_user)):
     
     # 转换为字典格式
     settings_dict = {s['setting_key']: s['setting_value'] for s in settings}
+    if DESKTOP_TOKEN:
+        settings_dict.update(backup_path=str(BACKUP_DIR), upload_path=str(UPLOAD_DIR))
     
     return {'code': 200, 'data': settings_dict}
 
@@ -33,6 +40,15 @@ async def update_system_setting(
     user: dict = Depends(require_permission('settings:manage'))
 ):
     """更新系统设置"""
+    if DESKTOP_TOKEN and setting.setting_key in ('backup_path', 'upload_path'):
+        raise HTTPException(status_code=400, detail='桌面数据目录由启动程序指定')
+    if setting.setting_key in ('warning_days', 'max_borrow_days'):
+        try:
+            days = int(setting.setting_value)
+        except ValueError:
+            days = 0
+        if not 1 <= days <= 365:
+            raise HTTPException(status_code=400, detail='天数需为 1 至 365 的整数')
     conn = get_db_connection()
     cursor = conn.cursor()
     
@@ -108,34 +124,43 @@ async def get_operation_logs(
     }
 
 @router.post('/backup')
-async def backup_database(user: dict = Depends(require_permission('settings:manage'))):
-    """备份数据库"""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    
-    # 获取备份路径设置
-    cursor.execute("SELECT setting_value FROM system_settings WHERE setting_key = 'backup_path'")
-    row = cursor.fetchone()
-    backup_path = row[0] if row else '/app/db/backup'
-    conn.close()
-    
-    # 确保备份目录存在
-    if not os.path.exists(backup_path):
-        os.makedirs(backup_path)
-    
-    # 生成备份文件名
-    timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-    backup_file = os.path.join(backup_path, f'contract_management_{timestamp}.db')
-    
-    # 复制数据库文件
-    db_path = '/app/db/contract_management.db' if os.path.exists('/app/db') else os.path.join(os.path.dirname(__file__), '..', '..', 'db', 'contract_management.db')
-    
-    if os.path.exists(db_path):
-        shutil.copy2(db_path, backup_file)
-        log_operation(user['id'], user['username'], '系统设置', '备份', f'数据库备份: {backup_file}')
-        return {'code': 200, 'message': '备份成功', 'data': {'backup_file': backup_file}}
-    else:
+def backup_database(user: dict = Depends(require_permission('settings:manage'))):
+    """先制作一致的 SQLite 快照和附件归档，校验后再公布备份文件。"""
+    source_file = get_db_path()
+    if not source_file.is_file():
         raise HTTPException(status_code=404, detail='数据库文件不存在')
+    backup_dir = BACKUP_DIR
+    if not DESKTOP_TOKEN:
+        with closing(get_db_connection()) as conn:
+            row = conn.execute("SELECT setting_value FROM system_settings WHERE setting_key='backup_path'").fetchone()
+            if row and row[0]:
+                backup_dir = Path(row[0])
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+    backup_file = backup_dir / f'contract_management_{stamp}_{uuid4().hex[:8]}.zip'
+    try:
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=backup_dir) as work:
+            snapshot = Path(work) / source_file.name
+            with closing(get_db_connection()) as source, closing(sqlite3.connect(snapshot)) as target:
+                source.backup(target)
+                if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                    raise ValueError('SQLite 完整性检查失败')
+                keys = target.execute("""SELECT storage_key FROM attachments UNION
+                    SELECT attachment_path FROM contracts WHERE COALESCE(attachment_path, '') != ''""").fetchall()
+            archive = Path(work) / 'backup.zip'
+            with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
+                bundle.write(snapshot, source_file.name)
+                files = {attachment_file(key) for key, in keys}
+                for path in sorted(files):
+                    bundle.write(path, f'uploads/{path.name}')
+            with zipfile.ZipFile(archive) as bundle:
+                if bundle.testzip() is not None:
+                    raise ValueError('备份 ZIP 完整性检查失败')
+            archive.replace(backup_file)
+    except (OSError, ValueError, sqlite3.Error, zipfile.BadZipFile) as exc:
+        raise HTTPException(status_code=500, detail=f'备份失败: {exc}') from exc
+    log_operation(user['id'], user['username'], '系统设置', '备份', f'数据备份: {backup_file}')
+    return {'code': 200, 'message': '备份成功', 'data': {'backup_file': str(backup_file)}}
 
 @router.get('/info')
 async def get_system_info(user: dict = Depends(get_current_user)):

@@ -2,25 +2,32 @@
 合同管理路由模块
 """
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from typing import Optional
 from datetime import datetime, timedelta
-import os
 import shutil
+from contextlib import closing
+from pathlib import PureWindowsPath
+from uuid import uuid4
+from ..attachments import attachment_file
 from ..models.schemas import ContractCreate, ContractUpdate, ContractRenewal, ContractTermination
-from ..database import get_db_connection, dict_from_row, dict_list_from_rows
+from ..database import UPLOAD_DIR, get_db_connection, dict_from_row, dict_list_from_rows
 from ..utils.auth import get_current_user, require_permission
 from ..utils.logger import log_operation, log_contract_operation
-from ..utils.export import export_contracts_to_excel
 
 router = APIRouter(prefix='/api/contracts', tags=['合同管理'])
 
-UPLOAD_DIR = '/app/backend/uploads' if os.path.exists('/app') else os.path.join(os.path.dirname(__file__), '..', '..', 'uploads')
-
-def ensure_upload_dir():
-    """确保上传目录存在"""
-    if not os.path.exists(UPLOAD_DIR):
-        os.makedirs(UPLOAD_DIR)
+def check_attachment(key):
+    if not key:
+        return
+    with closing(get_db_connection()) as conn:
+        known = conn.execute('SELECT 1 FROM attachments WHERE storage_key=?', (key,)).fetchone()
+    if not known:
+        raise HTTPException(status_code=400, detail='请选择已上传的附件')
+    try:
+        attachment_file(key)
+    except FileNotFoundError:
+        raise HTTPException(status_code=400, detail='附件文件缺失，请重新上传')
 
 @router.get('')
 async def get_contracts(
@@ -56,15 +63,16 @@ async def get_contracts(
     
     # 获取总数
     cursor.execute(f'''
-        SELECT COUNT(*) FROM contracts c WHERE {where_sql}
+        SELECT COUNT(*) FROM contract_ledger c WHERE {where_sql}
     ''', params)
     total = cursor.fetchone()[0]
     
     # 获取分页数据
     offset = (page - 1) * page_size
     cursor.execute(f'''
-        SELECT c.*, cc.name as category_name
-        FROM contracts c
+        SELECT c.*, cc.name as category_name, a.filename AS attachment_filename
+        FROM contract_ledger c
+        LEFT JOIN attachments a ON a.storage_key = c.attachment_path
         LEFT JOIN contract_categories cc ON c.category_id = cc.id
         WHERE {where_sql}
         ORDER BY c.created_at DESC
@@ -98,7 +106,7 @@ async def get_contract_warnings(user: dict = Depends(get_current_user)):
     
     cursor.execute('''
         SELECT c.*, cc.name as category_name
-        FROM contracts c
+        FROM contract_ledger c
         LEFT JOIN contract_categories cc ON c.category_id = cc.id
         WHERE c.status = 'active' AND c.expire_date <= ? AND c.expire_date >= ?
         ORDER BY c.expire_date ASC
@@ -115,8 +123,9 @@ async def get_contract(contract_id: int, user: dict = Depends(get_current_user))
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute('''
-        SELECT c.*, cc.name as category_name, p.name as partner_name_full
-        FROM contracts c
+        SELECT c.*, cc.name as category_name, p.name as partner_name_full, a.filename AS attachment_filename
+        FROM contract_ledger c
+        LEFT JOIN attachments a ON a.storage_key = c.attachment_path
         LEFT JOIN contract_categories cc ON c.category_id = cc.id
         LEFT JOIN partners p ON c.partner_id = p.id
         WHERE c.id = ?
@@ -135,6 +144,7 @@ async def create_contract(
     user: dict = Depends(require_permission('contract:write'))
 ):
     """创建合同"""
+    check_attachment(contract.attachment_path)
     conn = get_db_connection()
     cursor = conn.cursor()
     
@@ -146,19 +156,22 @@ async def create_contract(
     
     # 获取合作方名称
     partner_name = contract.partner_name
-    if contract.partner_id and not partner_name:
+    if contract.partner_id:
         cursor.execute('SELECT name FROM partners WHERE id = ?', (contract.partner_id,))
         row = cursor.fetchone()
-        partner_name = row[0] if row else None
+        if not row:
+            conn.close()
+            raise HTTPException(status_code=400, detail='所选合作方不存在')
+        partner_name = row[0]
     
     try:
         cursor.execute('''
             INSERT INTO contracts (contract_no, name, category_id, partner_id, partner_name, amount, 
-                                   sign_date, expire_date, description, status, created_by, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
+                                   sign_date, expire_date, description, attachment_path, status, created_by, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
         ''', (contract.contract_no, contract.name, contract.category_id, contract.partner_id,
               partner_name, contract.amount, contract.sign_date, contract.expire_date,
-              contract.description, user['id'], datetime.now().isoformat(), datetime.now().isoformat()))
+              contract.description, contract.attachment_path or None, user['id'], datetime.now().isoformat(), datetime.now().isoformat()))
         contract_id = cursor.lastrowid
         conn.commit()
     except Exception as e:
@@ -190,12 +203,34 @@ async def update_contract(
     
     update_fields = []
     update_values = []
-    
-    for field in ['name', 'category_id', 'partner_id', 'partner_name', 'amount', 'sign_date', 'expire_date', 'status', 'description']:
-        value = getattr(contract, field, None)
-        if value is not None:
-            update_fields.append(f'{field} = ?')
-            update_values.append(value)
+    if 'attachment_path' in contract.model_fields_set and contract.attachment_path != existing['attachment_path']:
+        try:
+            check_attachment(contract.attachment_path)
+        except HTTPException:
+            conn.close()
+            raise
+        update_fields.append('attachment_path = ?')
+        update_values.append(contract.attachment_path or None)
+
+    changes = contract.model_dump(exclude_unset=True, exclude={'attachment_path'})
+    if 'partner_id' in changes:
+        if changes['partner_id'] is not None:
+            partner = cursor.execute('SELECT name FROM partners WHERE id=?', (changes['partner_id'],)).fetchone()
+            if not partner:
+                conn.close()
+                raise HTTPException(status_code=400, detail='所选合作方不存在')
+            changes['partner_name'] = partner[0]
+        elif existing['partner_id'] is not None and changes.get('partner_name') == existing['partner_name']:
+            changes['partner_name'] = None
+    if changes.get('status') == 'expired' and existing['status'] == 'active':
+        displayed = cursor.execute('SELECT status FROM contract_ledger WHERE id=?', (contract_id,)).fetchone()[0]
+        if displayed == 'expired':
+            del changes['status']
+    for field, value in changes.items():
+        if field in ('name', 'category_id', 'status') and value is None:
+            continue
+        update_fields.append(f'{field} = ?')
+        update_values.append(value)
     
     if update_fields:
         update_fields.append('updated_at = ?')
@@ -238,23 +273,40 @@ async def delete_contract(
     return {'code': 200, 'message': '删除成功'}
 
 @router.post('/upload')
-async def upload_attachment(
+def upload_attachment(
     file: UploadFile = File(...),
     user: dict = Depends(require_permission('contract:write'))
 ):
     """上传合同附件"""
-    ensure_upload_dir()
-    
-    # 生成唯一文件名
-    timestamp = datetime.now().strftime('%Y%m%d%H%M%S')
-    filename = f"{timestamp}_{file.filename}"
-    filepath = os.path.join(UPLOAD_DIR, filename)
-    
-    # 保存文件
-    with open(filepath, 'wb') as buffer:
-        shutil.copyfileobj(file.file, buffer)
-    
-    return {'code': 200, 'message': '上传成功', 'data': {'path': filepath, 'filename': filename}}
+    filename = PureWindowsPath(file.filename or '').name
+    if not filename or filename in ('.', '..') or any(ord(char) < 32 for char in filename):
+        raise HTTPException(status_code=400, detail='附件名称无效')
+    key = uuid4().hex
+    path = UPLOAD_DIR / key
+    try:
+        with path.open('xb') as buffer:
+            shutil.copyfileobj(file.file, buffer)
+        with closing(get_db_connection()) as conn, conn:
+            conn.execute('INSERT INTO attachments (storage_key, filename) VALUES (?, ?)', (key, filename))
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+    return {'code': 200, 'message': '上传成功', 'data': {'path': key, 'filename': filename}}
+
+@router.get('/{contract_id}/attachment')
+def download_attachment(contract_id: int, user: dict = Depends(require_permission('contract:read'))):
+    with closing(get_db_connection()) as conn:
+        row = conn.execute('''SELECT c.attachment_path, a.filename FROM contract_ledger c
+                              LEFT JOIN attachments a ON a.storage_key = c.attachment_path
+                              WHERE c.id=?''', (contract_id,)).fetchone()
+    if not row or not row['attachment_path']:
+        raise HTTPException(status_code=404, detail='合同没有附件')
+    try:
+        path = attachment_file(row['attachment_path'])
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail='附件文件缺失')
+    return FileResponse(path, filename=row['filename'] or path.name, media_type='application/octet-stream',
+                        headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
 
 @router.post('/renew')
 async def renew_contract(
@@ -362,6 +414,7 @@ async def export_contracts(
     user: dict = Depends(require_permission('statistics:view'))
 ):
     """导出合同列表到Excel"""
+    from ..utils.export import export_contracts_to_excel
     conn = get_db_connection()
     cursor = conn.cursor()
     
@@ -382,7 +435,7 @@ async def export_contracts(
     
     cursor.execute(f'''
         SELECT c.*, cc.name as category_name
-        FROM contracts c
+        FROM contract_ledger c
         LEFT JOIN contract_categories cc ON c.category_id = cc.id
         WHERE {where_sql}
         ORDER BY c.created_at DESC

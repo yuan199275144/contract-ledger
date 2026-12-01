@@ -18,9 +18,6 @@
           </el-button>
         </el-form-item>
       </el-form>
-      <div class="login-footer">
-        <p>默认账号: admin / admin123</p>
-      </div>
     </div>
   </div>
 </template>
@@ -105,10 +102,4 @@ const handleLogin = async () => {
   width: 100%;
 }
 
-.login-footer {
-  text-align: center;
-  margin-top: 20px;
-  color: #999;
-  font-size: 12px;
-}
 </style>

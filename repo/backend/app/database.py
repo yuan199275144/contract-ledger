@@ -3,17 +3,17 @@
 """
 import sqlite3
 import os
-from typing import Optional, List, Dict, Any
-from datetime import datetime
+from pathlib import Path
+from typing import List, Dict, Any
 
-# 数据库路径配置
-DB_PATH = os.environ.get('DB_PATH', '/app/db/contract_management.db')
+DESKTOP_TOKEN = os.environ.get('CONTRACT_LEDGER_DESKTOP_TOKEN')
+DATA_DIR = Path(os.environ.get('CONTRACT_LEDGER_DATA_DIR') or Path(__file__).resolve().parents[2] / 'db').resolve()
+UPLOAD_DIR = (DATA_DIR / 'uploads' if os.environ.get('CONTRACT_LEDGER_DATA_DIR')
+              else Path(__file__).resolve().parents[1] / 'uploads')
+BACKUP_DIR = DATA_DIR / 'backup'
 
 def get_db_path():
-    """获取数据库路径"""
-    if os.path.exists('/app/db'):
-        return '/app/db/contract_management.db'
-    return os.path.join(os.path.dirname(os.path.dirname(__file__)), '..', 'db', 'contract_management.db')
+    return DATA_DIR / 'contract_management.db'
 
 def get_db_connection():
     """获取数据库连接"""

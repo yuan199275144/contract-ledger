@@ -25,6 +25,12 @@
         <el-descriptions-item label="到期日期">{{ contract.expire_date }}</el-descriptions-item>
         <el-descriptions-item label="创建时间">{{ contract.created_at }}</el-descriptions-item>
         <el-descriptions-item label="更新时间">{{ contract.updated_at }}</el-descriptions-item>
+        <el-descriptions-item label="附件" :span="2">
+          <el-button v-if="contract.attachment_path" type="primary" link :loading="downloading" @click="handleDownload">
+            {{ contract.attachment_filename || '下载附件' }}
+          </el-button>
+          <span v-else>无附件</span>
+        </el-descriptions-item>
         <el-descriptions-item label="备注" :span="2">{{ contract.description || '-' }}</el-descriptions-item>
       </el-descriptions>
     </el-card>
@@ -47,7 +53,8 @@
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
-import { getContract } from '@/api/contract'
+import { getContract, downloadAttachment } from '@/api/contract'
+import { saveDownload } from '@/api/download'
 import { getContractLogs } from '@/api/statistics'
 
 const route = useRoute()
@@ -55,6 +62,7 @@ const router = useRouter()
 const userStore = useUserStore()
 
 const loading = ref(false)
+const downloading = ref(false)
 const contract = ref({})
 const logs = ref([])
 
@@ -77,6 +85,16 @@ const getStatusText = (status) => {
 
 const handleEdit = () => {
   router.push(`/contracts?id=${route.params.id}`)
+}
+
+const handleDownload = async () => {
+  downloading.value = true
+  try {
+    const blob = await downloadAttachment(contract.value.id)
+    saveDownload(blob, contract.value.attachment_filename || '合同附件')
+  } finally {
+    downloading.value = false
+  }
 }
 
 const fetchData = async () => {

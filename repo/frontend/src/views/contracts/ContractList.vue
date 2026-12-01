@@ -95,10 +95,10 @@
     </el-card>
     
     <!-- 新增/编辑对话框 -->
-    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="600px" destroy-on-close>
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="600px" destroy-on-close :before-close="closeForm">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
         <el-form-item label="合同编号" prop="contract_no">
-          <el-input v-model="form.contract_no" placeholder="请输入合同编号" />
+          <el-input v-model="form.contract_no" placeholder="请输入合同编号" :disabled="!!currentId" />
         </el-form-item>
         <el-form-item label="合同名称" prop="name">
           <el-input v-model="form.name" placeholder="请输入合同名称" />
@@ -124,15 +124,15 @@
         </el-form-item>
         <el-form-item label="附件">
           <el-upload
-            :action="uploadUrl"
-            :headers="uploadHeaders"
-            :on-success="handleUploadSuccess"
+            :auto-upload="false"
+            :on-change="selectAttachment"
+            :disabled="submitLoading"
             :show-file-list="false"
           >
             <el-button type="primary">上传附件</el-button>
           </el-upload>
-          <div v-if="form.attachment_path" class="attachment-info">
-            已上传: {{ form.attachment_path }}
+          <div v-if="attachmentName" class="attachment-info">
+            {{ attachmentName }}
           </div>
         </el-form-item>
         <el-form-item label="备注">
@@ -140,7 +140,7 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button @click="dialogVisible = false" :disabled="submitLoading">取消</el-button>
         <el-button type="primary" @click="handleSubmit" :loading="submitLoading">确定</el-button>
       </template>
     </el-dialog>
@@ -180,15 +180,17 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, reactive, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
-import { getContracts, createContract, updateContract, deleteContract, renewContract, terminateContract, archiveContract, exportContracts } from '@/api/contract'
+import { getContracts, getContract, createContract, updateContract, deleteContract, renewContract, terminateContract, archiveContract, exportContracts, uploadAttachment } from '@/api/contract'
+import { saveDownload } from '@/api/download'
 import { getCategories } from '@/api/category'
 import { getAllPartners } from '@/api/category'
 
 const router = useRouter()
+const route = useRoute()
 const userStore = useUserStore()
 
 const loading = ref(false)
@@ -217,7 +219,7 @@ const dialogTitle = ref('新增合同')
 const formRef = ref()
 const currentId = ref(null)
 
-const form = reactive({
+const newForm = () => ({
   contract_no: '',
   name: '',
   category_id: null,
@@ -228,6 +230,9 @@ const form = reactive({
   description: '',
   attachment_path: ''
 })
+const form = reactive(newForm())
+const selectedAttachment = ref(null)
+const attachmentName = ref('')
 
 const rules = {
   contract_no: [{ required: true, message: '请输入合同编号', trigger: 'blur' }],
@@ -249,8 +254,14 @@ const terminateForm = reactive({
   reason: ''
 })
 
-const uploadUrl = computed(() => '/api/contracts/upload')
-const uploadHeaders = computed(() => ({ Authorization: `Bearer ${userStore.token}` }))
+const closeForm = (done) => {
+  if (!submitLoading.value) done()
+}
+
+const selectAttachment = (file) => {
+  selectedAttachment.value = file.raw
+  attachmentName.value = file.name
+}
 
 const hasPermission = (permission) => userStore.hasPermission(permission)
 
@@ -272,7 +283,7 @@ const getStatusText = (status) => {
 const fetchData = async () => {
   loading.value = true
   try {
-    const res = await getContracts({ ...searchForm, ...pagination })
+    const res = await getContracts({ ...searchForm, page: pagination.page, page_size: pagination.pageSize })
     if (res.code === 200) {
       tableData.value = res.data
       pagination.total = res.total
@@ -305,14 +316,19 @@ const handleReset = () => {
 const handleAdd = () => {
   currentId.value = null
   dialogTitle.value = '新增合同'
-  Object.assign(form, { contract_no: '', name: '', category_id: null, partner_id: null, amount: 0, sign_date: '', expire_date: '', description: '', attachment_path: '' })
+  Object.assign(form, newForm())
+  selectedAttachment.value = null
+  attachmentName.value = ''
   dialogVisible.value = true
 }
 
 const handleEdit = (row) => {
   currentId.value = row.id
   dialogTitle.value = '编辑合同'
-  Object.assign(form, row)
+  const defaults = newForm()
+  for (const key of Object.keys(defaults)) form[key] = row[key] ?? defaults[key]
+  selectedAttachment.value = null
+  attachmentName.value = row.attachment_filename || ''
   dialogVisible.value = true
 }
 
@@ -324,6 +340,12 @@ const handleSubmit = async () => {
   await formRef.value.validate()
   submitLoading.value = true
   try {
+    if (selectedAttachment.value) {
+      const res = await uploadAttachment(selectedAttachment.value)
+      form.attachment_path = res.data.path
+      attachmentName.value = res.data.filename
+      selectedAttachment.value = null
+    }
     if (currentId.value) {
       await updateContract(currentId.value, form)
       ElMessage.success('更新成功')
@@ -396,28 +418,20 @@ const handleTerminate = async () => {
   }
 }
 
-const handleUploadSuccess = (res) => {
-  if (res.code === 200) {
-    form.attachment_path = res.data.path
-    ElMessage.success('上传成功')
-  }
-}
-
 const handleExport = async () => {
-  const res = await exportContracts(searchForm)
-  const blob = new Blob([res], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
-  const url = window.URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `contracts_${new Date().toISOString().slice(0, 10)}.xlsx`
-  a.click()
-  window.URL.revokeObjectURL(url)
+  const blob = await exportContracts(searchForm)
+  saveDownload(blob, `合同台账_${new Date().toISOString().slice(0, 10)}.xlsx`)
 }
 
-onMounted(() => {
+onMounted(async () => {
   fetchData()
   fetchCategories()
   fetchPartners()
+  if (route.query.id && hasPermission('contract:write')) {
+    const res = await getContract(route.query.id)
+    handleEdit(res.data)
+    router.replace({ path: '/contracts' })
+  }
 })
 </script>
 

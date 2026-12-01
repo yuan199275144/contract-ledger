@@ -29,9 +29,11 @@ export function deleteContract(id) {
 export function uploadAttachment(file) {
   const formData = new FormData()
   formData.append('file', file)
-  return request.post('/contracts/upload', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' }
-  })
+  return request.post('/contracts/upload', formData)
+}
+
+export function downloadAttachment(id) {
+  return request.get(`/contracts/${id}/attachment`, { responseType: 'blob' })
 }
 
 // 合同续签

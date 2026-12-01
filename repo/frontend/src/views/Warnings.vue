@@ -77,9 +77,8 @@ const formatMoney = (value) => {
 
 const getDaysLeft = (expireDate) => {
   const today = new Date()
-  const expire = new Date(expireDate)
-  const diff = Math.ceil((expire - today) / (1000 * 60 * 60 * 24))
-  return diff > 0 ? diff : 0
+  const todayUTC = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
+  return Math.max(0, (Date.parse(expireDate) - todayUTC) / 86400000)
 }
 
 const isNearExpire = (expireDate) => {

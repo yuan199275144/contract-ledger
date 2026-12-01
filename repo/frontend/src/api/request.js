@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
+import { useUserStore } from '@/stores/user'
 
 const request = axios.create({
   baseURL: '/api',
@@ -27,13 +28,19 @@ request.interceptors.response.use(
     return response.data
   },
   error => {
+    if (error.config?.sessionBootstrap) return Promise.reject(error)
     if (error.response) {
       switch (error.response.status) {
         case 401:
-          localStorage.removeItem('token')
-          localStorage.removeItem('user')
-          router.push('/login')
-          ElMessage.error('登录已过期，请重新登录')
+          useUserStore().clearSession()
+          if (sessionStorage.getItem('desktop')) {
+            window.location.reload()
+          } else if (error.config.url === '/auth/login') {
+            ElMessage.error(error.response.data?.detail || '登录失败')
+          } else {
+            router.replace('/login')
+            ElMessage.error('登录已过期，请重新登录')
+          }
           break
         case 403:
           ElMessage.error('没有权限执行此操作')

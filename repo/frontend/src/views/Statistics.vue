@@ -90,6 +90,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
+import { saveDownload } from '@/api/download'
 import { getStatisticsByCategory, getStatisticsByStatus, getStatisticsByPartner, getStatisticsByMonth, getExpiryRanking, exportStatistics } from '@/api/statistics'
 
 const categoryStats = ref([])
@@ -140,14 +141,8 @@ const fetchExpiryRanking = async () => {
 }
 
 const handleExport = async (reportType) => {
-  const res = await exportStatistics({ report_type: reportType })
-  const blob = new Blob([res], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
-  const url = window.URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `statistics_${new Date().toISOString().slice(0, 10)}.xlsx`
-  a.click()
-  window.URL.revokeObjectURL(url)
+  const blob = await exportStatistics({ report_type: reportType })
+  saveDownload(blob, `合同分类统计_${new Date().toISOString().slice(0, 10)}.xlsx`)
 }
 
 onMounted(() => {

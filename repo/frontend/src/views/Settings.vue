@@ -28,7 +28,7 @@
             <span>数据备份</span>
           </template>
           <el-button type="primary" @click="handleBackup" :loading="backupLoading">立即备份</el-button>
-          <p style="margin-top: 10px; color: #999; font-size: 12px">备份文件将保存到服务器指定目录</p>
+          <p v-if="backupPath" style="margin-top: 10px; overflow-wrap: anywhere">备份已保存至 {{ backupPath }}</p>
         </el-card>
         
         <el-card style="margin-top: 20px">
@@ -78,6 +78,7 @@ import { getSystemSettings, updateSystemSetting, backupDatabase, getSystemInfo, 
 
 const saveLoading = ref(false)
 const backupLoading = ref(false)
+const backupPath = ref('')
 const settingsForm = reactive({
   company_name: '',
   warning_days: 30,
@@ -92,7 +93,7 @@ const fetchSettings = async () => {
   if (res.code === 200) {
     Object.keys(settingsForm).forEach(key => {
       if (res.data[key] !== undefined) {
-        settingsForm[key] = res.data[key]
+        settingsForm[key] = key === 'company_name' ? res.data[key] : Number(res.data[key])
       }
     })
   }
@@ -127,6 +128,7 @@ const handleBackup = async () => {
   backupLoading.value = true
   try {
     const res = await backupDatabase()
+    backupPath.value = res.data.backup_file
     ElMessage.success(res.message)
   } finally {
     backupLoading.value = false

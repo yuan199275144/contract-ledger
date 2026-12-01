@@ -12,7 +12,11 @@ export function logout() {
 
 // 获取当前用户信息
 export function getCurrentUser() {
-  return request.get('/auth/me')
+  return request.get('/auth/me', { sessionBootstrap: true })
+}
+
+export function startDesktopSession(token) {
+  return request.post('/desktop/session', { token }, { sessionBootstrap: true })
 }
 
 // 修改密码

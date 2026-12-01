@@ -125,7 +125,9 @@ router.beforeEach((to, from, next) => {
     } else {
       // 检查权限
       const permission = to.meta.permission
-      if (permission && !userStore.hasPermission(permission)) {
+      if (userStore.user?.desktop && ['Users', 'Profile'].includes(to.name)) {
+        next('/dashboard')
+      } else if (permission && !userStore.hasPermission(permission)) {
         next('/dashboard')
       } else {
         next()
