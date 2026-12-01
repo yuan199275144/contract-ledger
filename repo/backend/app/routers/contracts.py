@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 import shutil
 from contextlib import closing
 from pathlib import PureWindowsPath
+from urllib.parse import quote
 from uuid import uuid4
 from ..attachments import attachment_file
 from ..models.schemas import ContractCreate, ContractUpdate, ContractRenewal, ContractTermination
@@ -298,7 +299,7 @@ def upload_attachment(
     return {'code': 200, 'message': '上传成功', 'data': {'path': key, 'filename': filename}}
 
 @router.get('/{contract_id}/attachment')
-def download_attachment(contract_id: int, user: dict = Depends(require_permission('contract:read'))):
+def download_attachment(contract_id: int, raw: bool = False, user: dict = Depends(require_permission('contract:read'))):
     with closing(get_db_connection()) as conn:
         row = conn.execute('''SELECT c.attachment_path, a.filename FROM contract_ledger c
                               LEFT JOIN attachments a ON a.storage_key = c.attachment_path
@@ -309,8 +310,14 @@ def download_attachment(contract_id: int, user: dict = Depends(require_permissio
         path = attachment_file(row['attachment_path'])
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail='附件文件缺失')
-    return FileResponse(path, filename=row['filename'] or path.name, media_type='application/octet-stream',
-                        headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+    filename = row['filename'] or path.name
+    headers = {'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}
+    if raw:
+        # The UI saves the blob itself. Advertising a second attachment download
+        # here can hand the request to a browser download manager before JS reads it.
+        headers['X-Original-Filename'] = quote(filename, safe='')
+    return FileResponse(path, filename=None if raw else filename,
+                        media_type='application/octet-stream', headers=headers)
 
 @router.post('/renew')
 async def renew_contract(

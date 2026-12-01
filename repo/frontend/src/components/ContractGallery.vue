@@ -38,6 +38,7 @@
           <dt>到期日期</dt><dd><el-icon><Calendar /></el-icon>{{ active.expire_date || '未填写' }}</dd>
           <template v-if="daysLabel"><dt>合同期限</dt><dd class="deadline">{{ daysLabel }}</dd></template>
         </dl>
+        <ContractOriginal v-if="!demo && active.attachment_path" :key="active.id" :contract="active" class="summary-original" />
         <section class="summary-notes"><h4>合同备注</h4><p>{{ active.description || '暂无备注' }}</p>
           <p v-if="demo" class="sample-note">当前展示示例档案。新增第一份合同后，这里会显示你的合同。</p>
         </section>
@@ -71,6 +72,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import ContractDeck from './ContractDeck.vue'
+import ContractOriginal from './ContractOriginal.vue'
 import ContractTimeline from './ContractTimeline.vue'
 import './contract-gallery.css'
 

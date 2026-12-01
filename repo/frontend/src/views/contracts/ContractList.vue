@@ -14,7 +14,7 @@
           </form>
           <div class="contract-ledger-actions">
             <el-button class="contract-ledger-filter-toggle" aria-label="筛选" title="筛选" :aria-expanded="filtersOpen" aria-controls="contract-advanced-filters" @click="filtersOpen = !filtersOpen"><el-icon><Filter /></el-icon></el-button>
-            <el-button class="contract-ledger-export" aria-label="导出" title="导出 Excel" @click="handleExport"><el-icon><Download /></el-icon></el-button>
+            <el-button class="contract-ledger-export" aria-label="导出台账 Excel" title="导出台账 Excel" @click="handleExport"><el-icon><Download /></el-icon></el-button>
             <el-button class="contract-ledger-add" type="primary" @click="handleAdd" v-if="canWrite">
               <el-icon><Plus /></el-icon>新增合同
             </el-button>
@@ -81,6 +81,12 @@
             </el-table-column>
             <el-table-column prop="sign_date" label="签约日期" width="120" />
             <el-table-column prop="expire_date" label="到期日期" width="120" />
+            <el-table-column label="合同原件" width="110">
+              <template #default="{ row }">
+                <ContractOriginal v-if="row.attachment_path" :key="row.id" :contract="row" compact />
+                <span v-else>—</span>
+              </template>
+            </el-table-column>
             <el-table-column prop="status" label="状态" width="100">
               <template #default="{ row }">
                 <el-tag :type="getStatusType(row.status)">{{ getStatusText(row.status) }}</el-tag>
@@ -215,6 +221,7 @@ import ContractGallery from '@/components/ContractGallery.vue'
 import ContractOverviewStrip from '@/components/ContractOverviewStrip.vue'
 import { getContracts, getContract, createContract, updateContract, deleteContract, renewContract, terminateContract, archiveContract, exportContracts, uploadAttachment } from '@/api/contract'
 import { saveDownload } from '@/api/download'
+import ContractOriginal from '@/components/ContractOriginal.vue'
 import { getCategories } from '@/api/category'
 import { getAllPartners } from '@/api/category'
 

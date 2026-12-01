@@ -74,6 +74,7 @@
 .summary-facts dd .el-icon { margin-right:5px; color:var(--muted); vertical-align:-2px; }
 .summary-facts .deadline::before { content:''; display:inline-block; width:6px; height:6px; border-radius:100%; background:#8c9ba7; margin-right:6px; vertical-align:2px; }
 .summary-notes { flex:1; min-height:88px; margin-top:18px; border:1px solid var(--line); border-radius:16px; padding:12px; background:rgba(255,255,255,.03); }
+.summary-original { margin-top:14px; padding:8px 10px; border:1px solid #8acaaf30; border-radius:10px; background:#72cb9d09; font-size:12px; color:#bbd4ca; }
 .summary-notes h4 { margin:0 0 8px; font-size:13.5px; }
 .summary-notes p { color:var(--muted); font-size:12px; line-height:1.7; overflow-wrap:anywhere; white-space:pre-line; }
 .summary-actions { display:flex; gap:6px; margin-top:12px; }

@@ -33,7 +33,18 @@ export function uploadAttachment(file) {
 }
 
 export function downloadAttachment(id) {
-  return request.get(`/contracts/${id}/attachment`, { responseType: 'blob' })
+  return request.get(`/contracts/${id}/attachment`, {
+    params: { raw: true },
+    responseType: 'blob',
+    timeout: 0,
+    validateStatus: status => status === 200,
+    transformResponse: [(blob, headers, status) => {
+      if (status !== 200) return blob
+      const encoded = headers['x-original-filename']
+      const name = encoded ? decodeURIComponent(encoded) : undefined
+      return { blob, name }
+    }]
+  })
 }
 
 // 合同续签
