@@ -15,6 +15,7 @@ def init_database():
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     conn = get_db_connection()
     cursor = conn.cursor()
+    cursor.execute('BEGIN IMMEDIATE')
     cursor.execute('''CREATE TABLE IF NOT EXISTS attachments (
         storage_key TEXT PRIMARY KEY,
         filename TEXT NOT NULL
@@ -94,6 +95,8 @@ def init_database():
         expire_date DATE,
         status VARCHAR(20) DEFAULT 'active',
         attachment_path VARCHAR(500),
+        electronic_attachment_path TEXT,
+        scan_attachment_path TEXT,
         description TEXT,
         created_by INTEGER,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -103,6 +106,10 @@ def init_database():
         FOREIGN KEY (created_by) REFERENCES users(id)
     )
     ''')
+    columns = {row['name'] for row in cursor.execute('PRAGMA table_info(contracts)')}
+    for column in ('electronic_attachment_path', 'scan_attachment_path'):
+        if column not in columns:
+            cursor.execute(f'ALTER TABLE contracts ADD COLUMN {column} TEXT')
     
     # 过期与否按查阅当日判断，同时保留用户显式归档、终止等状态。
     cursor.execute('''CREATE VIEW IF NOT EXISTS contract_ledger AS
@@ -110,6 +117,16 @@ def init_database():
                CASE WHEN status = 'active' AND date(expire_date) < date('now', 'localtime')
                     THEN 'expired' ELSE status END AS status,
                attachment_path, description, created_by, created_at, updated_at FROM contracts''')
+
+    # Attachment joins are confined to contract screens and downloads; statistics use contract_ledger.
+    cursor.execute('''CREATE VIEW IF NOT EXISTS contract_ledger_files AS
+        SELECT c.*, stored.electronic_attachment_path, stored.scan_attachment_path,
+               old.filename AS attachment_filename, electronic.filename AS electronic_filename,
+               scan.filename AS scan_filename
+        FROM contract_ledger c JOIN contracts stored ON stored.id = c.id
+        LEFT JOIN attachments old ON old.storage_key = c.attachment_path
+        LEFT JOIN attachments electronic ON electronic.storage_key = stored.electronic_attachment_path
+        LEFT JOIN attachments scan ON scan.storage_key = stored.scan_attachment_path''')
 
     # 创建合同流水台账表
     cursor.execute('''

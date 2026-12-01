@@ -26,8 +26,7 @@
         <el-descriptions-item label="创建时间">{{ contract.created_at }}</el-descriptions-item>
         <el-descriptions-item label="更新时间">{{ contract.updated_at }}</el-descriptions-item>
         <el-descriptions-item label="合同原件" :span="2">
-          <ContractOriginal v-if="contract.attachment_path" :key="contract.id" :contract="contract" />
-          <span v-else>未上传原件</span>
+          <ContractOriginal v-if="contract.id" :key="contract.id" :contract="contract" empty-text="未上传原件" />
         </el-descriptions-item>
         <el-descriptions-item label="备注" :span="2">{{ contract.description || '-' }}</el-descriptions-item>
       </el-descriptions>

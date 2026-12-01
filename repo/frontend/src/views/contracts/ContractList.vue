@@ -79,10 +79,9 @@
             </el-table-column>
             <el-table-column prop="sign_date" label="签约日期" width="120" />
             <el-table-column prop="expire_date" label="到期日期" width="120" />
-            <el-table-column label="合同原件" width="110">
+            <el-table-column label="合同原件" width="155">
               <template #default="{ row }">
-                <ContractOriginal v-if="row.attachment_path" :key="row.id" :contract="row" compact />
-                <span v-else>—</span>
+                <ContractOriginal :key="row.id" :contract="row" compact />
               </template>
             </el-table-column>
             <el-table-column prop="status" label="状态" width="100">
@@ -127,7 +126,7 @@
     
     <!-- 新增/编辑对话框 -->
     <el-dialog v-model="dialogVisible" :title="dialogTitle" width="600px" destroy-on-close :before-close="closeForm">
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
+      <el-form ref="formRef" :model="form" :rules="rules" :disabled="submitLoading" label-width="100px">
         <el-form-item label="合同编号" prop="contract_no">
           <el-input v-model="form.contract_no" placeholder="请输入合同编号" :disabled="!!currentId" />
         </el-form-item>
@@ -153,24 +152,13 @@
         <el-form-item label="到期日期">
           <el-date-picker v-model="form.expire_date" type="date" placeholder="请选择到期日期" value-format="YYYY-MM-DD" style="width: 100%" />
         </el-form-item>
-        <el-form-item label="附件">
-          <el-upload
-            :auto-upload="false"
-            :on-change="selectAttachment"
-            :disabled="submitLoading"
-            :show-file-list="false"
-          >
-            <el-button type="primary">上传附件</el-button>
-          </el-upload>
-          <div v-if="attachmentName" class="attachment-info">
-            {{ attachmentName }}
-          </div>
-        </el-form-item>
+        <ContractOriginalFields v-if="dialogVisible" ref="originalFields" :originals="editingOriginals" :disabled="submitLoading" />
         <el-form-item label="备注">
           <el-input v-model="form.description" type="textarea" :rows="3" placeholder="请输入备注" />
         </el-form-item>
       </el-form>
       <template #footer>
+        <p v-if="saveError" class="contract-save-error" role="alert">{{ saveError }}</p>
         <el-button @click="dialogVisible = false" :disabled="submitLoading">取消</el-button>
         <el-button type="primary" @click="handleSubmit" :loading="submitLoading">确定</el-button>
       </template>
@@ -217,9 +205,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import ContractGallery from '@/components/ContractGallery.vue'
 import ContractOverviewStrip from '@/components/ContractOverviewStrip.vue'
-import { getContracts, getContract, createContract, updateContract, deleteContract, renewContract, terminateContract, archiveContract, exportContracts, uploadAttachment } from '@/api/contract'
+import { getContracts, getContract, createContract, updateContract, deleteContract, renewContract, terminateContract, archiveContract, exportContracts } from '@/api/contract'
 import { saveDownload } from '@/api/download'
 import ContractOriginal from '@/components/ContractOriginal.vue'
+import ContractOriginalFields from '@/components/ContractOriginalFields.vue'
 import { getCategories } from '@/api/category'
 import { getAllPartners } from '@/api/category'
 
@@ -266,12 +255,12 @@ const newForm = () => ({
   amount: 0,
   sign_date: '',
   expire_date: '',
-  description: '',
-  attachment_path: ''
+  description: ''
 })
 const form = reactive(newForm())
-const selectedAttachment = ref(null)
-const attachmentName = ref('')
+const originalFields = ref(null)
+const editingOriginals = ref(null)
+const saveError = ref('')
 
 const rules = {
   contract_no: [{ required: true, message: '请输入合同编号', trigger: 'blur' }],
@@ -295,11 +284,6 @@ const terminateForm = reactive({
 
 const closeForm = (done) => {
   if (!submitLoading.value) done()
-}
-
-const selectAttachment = (file) => {
-  selectedAttachment.value = file.raw
-  attachmentName.value = file.name
 }
 
 const hasPermission = (permission) => userStore.hasPermission(permission)
@@ -383,8 +367,8 @@ const handleAdd = () => {
   currentId.value = null
   dialogTitle.value = '新增合同'
   Object.assign(form, newForm())
-  selectedAttachment.value = null
-  attachmentName.value = ''
+  editingOriginals.value = null
+  saveError.value = ''
   dialogVisible.value = true
 }
 
@@ -393,8 +377,8 @@ const handleEdit = (row) => {
   dialogTitle.value = '编辑合同'
   const defaults = newForm()
   for (const key of Object.keys(defaults)) form[key] = row[key] ?? defaults[key]
-  selectedAttachment.value = null
-  attachmentName.value = row.attachment_filename || ''
+  editingOriginals.value = row.originals
+  saveError.value = ''
   dialogVisible.value = true
 }
 
@@ -408,24 +392,22 @@ const refreshAfterContractChange = () => {
 }
 
 const handleSubmit = async () => {
-  await formRef.value.validate()
+  if (submitLoading.value) return
   submitLoading.value = true
+  saveError.value = ''
   try {
-    if (selectedAttachment.value) {
-      const res = await uploadAttachment(selectedAttachment.value)
-      form.attachment_path = res.data.path
-      attachmentName.value = res.data.filename
-      selectedAttachment.value = null
-    }
-    if (currentId.value) {
-      await updateContract(currentId.value, form)
-      ElMessage.success('更新成功')
-    } else {
-      await createContract(form)
-      ElMessage.success('创建成功')
-    }
+    if (!await formRef.value.validate().catch(() => false)) return
+    const changes = await originalFields.value.uploadChanges()
+    if (!changes) return
+    const payload = { ...form, ...changes }
+    const res = currentId.value ? await updateContract(currentId.value, payload) : await createContract(payload)
+    if (res?.code !== 200) throw new Error('合同未保存')
+    ElMessage.success(currentId.value ? '更新成功' : '创建成功')
     dialogVisible.value = false
     refreshAfterContractChange()
+  } catch (error) {
+    const detail = error.response?.data?.detail
+    saveError.value = '合同保存失败。' + (typeof detail === 'string' ? detail + '。' : '') + '请重试。'
   } finally {
     submitLoading.value = false
   }
@@ -527,9 +509,10 @@ onBeforeUnmount(() => {
   margin-bottom: 20px;
 }
 
-.attachment-info {
-  margin-top: 10px;
-  color: #67C23A;
+.contract-save-error {
+  margin: 0 0 10px;
+  text-align: left;
+  color: var(--el-color-danger);
   font-size: 12px;
 }
 

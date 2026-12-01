@@ -22,8 +22,18 @@
           <template #header>
             <h2 class="settings-heading"><el-icon><Files /></el-icon>数据备份</h2>
           </template>
-          <el-button type="primary" @click="handleBackup" :loading="backupLoading">立即备份</el-button>
-          <p v-if="backupPath" style="margin-top: 10px; overflow-wrap: anywhere">备份已保存至 {{ backupPath }}</p>
+          <div class="backup-option">
+            <div><h3>备份到本机</h3><p>保存在台账的备份目录。</p></div>
+            <el-button @click="handleBackup" :loading="backupLoading">立即备份</el-button>
+          </div>
+          <p v-if="backupPath" class="backup-status" role="status">备份已保存至 {{ backupPath }}</p>
+          <p v-if="backupError" class="backup-error" role="alert">{{ backupError }}</p>
+          <div class="backup-option backup-export">
+            <div><h3>导出完整备份</h3><p>包含台账数据库及所有合同原件。</p></div>
+            <el-button type="primary" :loading="exporting" @click="handleExportBackup"><el-icon><Download /></el-icon>导出备份 ZIP</el-button>
+          </div>
+          <p v-if="exportStatus" class="backup-status" role="status">{{ exportStatus }}</p>
+          <p v-if="exportError" class="backup-error" role="alert">{{ exportError }}</p>
         </el-card>
         
         <el-card class="settings-info">
@@ -68,11 +78,16 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { getSystemSettings, updateSystemSetting, backupDatabase, getSystemInfo, getOperationLogs } from '@/api/system'
+import { getSystemSettings, updateSystemSetting, backupDatabase, exportBackup, getSystemInfo, getOperationLogs } from '@/api/system'
+import { saveDownload } from '@/api/download'
 
 const saveLoading = ref(false)
 const backupLoading = ref(false)
 const backupPath = ref('')
+const backupError = ref('')
+const exporting = ref(false)
+const exportStatus = ref('')
+const exportError = ref('')
 const settingsForm = reactive({
   company_name: '',
   warning_days: 30
@@ -118,13 +133,71 @@ const handleSaveSettings = async () => {
 }
 
 const handleBackup = async () => {
+  if (backupLoading.value) return
   backupLoading.value = true
+  backupPath.value = ''
+  backupError.value = ''
   try {
     const res = await backupDatabase()
+    if (res?.code !== 200 || !res.data?.backup_file) throw new Error('未返回备份位置')
     backupPath.value = res.data.backup_file
     ElMessage.success(res.message)
+  } catch {
+    backupError.value = '本机备份失败，请重试。'
   } finally {
     backupLoading.value = false
+  }
+}
+
+async function handleExportBackup() {
+  if (exporting.value) return
+  exporting.value = true
+  exportStatus.value = ''
+  exportError.value = ''
+  try {
+    let handle
+    if (window.isSecureContext && typeof window.showSaveFilePicker === 'function') {
+      const now = new Date()
+      const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-')
+      try {
+        handle = await window.showSaveFilePicker({
+          suggestedName: '合同台账备份_' + date + '.zip',
+          types: [{ description: 'ZIP 备份文件', accept: { 'application/zip': ['.zip'] } }]
+        })
+      } catch (error) {
+        if (error.name === 'AbortError') {
+          exportStatus.value = '已取消导出。'
+          return
+        }
+        if (error.name !== 'SecurityError' && error.name !== 'NotSupportedError') throw error
+      }
+    }
+    exportStatus.value = '正在准备完整备份…'
+    const { stream, filename } = await exportBackup()
+    if (handle) {
+      let writable
+      try {
+        writable = await handle.createWritable()
+      } catch (error) {
+        await stream.cancel()
+        throw error
+      }
+      // pipeTo commits the chosen file on completion and aborts it on a stream error.
+      await stream.pipeTo(writable)
+      exportStatus.value = '已将 ' + handle.name + ' 保存到所选位置。'
+    } else {
+      const blob = await new Response(stream, { headers: { 'Content-Type': 'application/zip' } }).blob()
+      saveDownload(blob, filename)
+      exportStatus.value = '已发起下载 ' + filename + '，保存位置由下载设置决定。'
+    }
+  } catch (error) {
+    exportStatus.value = ''
+    const detail = error.response?.data?.detail
+    exportError.value = typeof detail === 'string' && detail
+      ? '备份 ZIP 导出失败。' + detail + ' 请重试。'
+      : '备份 ZIP 导出失败，请重试。'
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -145,5 +218,12 @@ onMounted(() => {
 .settings-info { grid-column:2; grid-row:1 / 3; }
 .settings-heading { margin:0; display:flex; gap:8px; align-items:center; font-size:15px; font-weight:620; }
 .settings-heading .el-icon { color:#9de5cb; }
+.backup-option { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px; }
+.backup-option h3 { margin:0;font-size:14px;color:var(--el-text-color-primary);font-weight:600; }
+.backup-option p, .backup-status, .backup-error { margin:4px 0 0;font-size:12px;line-height:1.6;color:var(--el-text-color-secondary);overflow-wrap:anywhere; }
+.backup-export { padding-top:13px;margin-top:13px;border-top:1px solid var(--ledger-hairline); }
+.backup-export .el-icon { margin-right:5px; }
+.backup-status { margin-top:8px;color:var(--el-text-color-regular); }
+.backup-error { margin-top:8px;color:var(--el-color-danger); }
 @media(max-width:880px) { .settings-grid { display:flex; flex-direction:column; }.settings-grid :deep(.el-card) { align-self:stretch; } }
 </style>

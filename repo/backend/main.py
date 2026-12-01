@@ -21,7 +21,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title='合同台账', version='1.1.4', lifespan=lifespan)
+app = FastAPI(title='合同台账', version='1.1.5', lifespan=lifespan)
 
 if DESKTOP_TOKEN:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1', 'localhost'])

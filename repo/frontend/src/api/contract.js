@@ -26,15 +26,15 @@ export function deleteContract(id) {
 }
 
 // 上传附件
-export function uploadAttachment(file) {
+export function uploadAttachment(file, kind) {
   const formData = new FormData()
   formData.append('file', file)
-  return request.post('/contracts/upload', formData)
+  return request.post('/contracts/upload', formData, { params: { kind }, timeout: 0 })
 }
 
-export function downloadAttachment(id) {
+export function downloadAttachment(id, kind) {
   return request.get(`/contracts/${id}/attachment`, {
-    params: { raw: true },
+    params: { raw: true, kind },
     responseType: 'blob',
     timeout: 0,
     validateStatus: status => status === 200,

@@ -3,14 +3,14 @@
 """
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Request
 from fastapi.responses import FileResponse, StreamingResponse
-from typing import Optional
+from typing import Literal, Optional
 from datetime import datetime, timedelta
 import shutil
 from contextlib import closing
 from pathlib import PureWindowsPath
 from urllib.parse import quote
 from uuid import uuid4
-from ..attachments import attachment_file
+from ..attachments import SLOT_FIELDS, SLOT_SUFFIXES, attachment_file, default_original, file_slot, original_files
 from ..models.schemas import ContractCreate, ContractUpdate, ContractRenewal, ContractTermination
 from ..database import UPLOAD_DIR, get_db_connection, dict_from_row, dict_list_from_rows
 from ..utils.auth import get_current_user, require_permission
@@ -18,17 +18,68 @@ from ..utils.logger import log_operation, log_contract_operation
 
 router = APIRouter(prefix='/api/contracts', tags=['合同管理'])
 
-def check_attachment(key):
+def check_slot(filename, kind):
+    if kind and file_slot(filename) != kind:
+        allowed = '、'.join(SLOT_SUFFIXES[kind])
+        raise HTTPException(status_code=400, detail=f'该原件类型仅支持 {allowed} 文件')
+
+
+def check_attachment(conn, key, kind=None):
     if not key:
         return
-    with closing(get_db_connection()) as conn:
-        known = conn.execute('SELECT 1 FROM attachments WHERE storage_key=?', (key,)).fetchone()
+    known = conn.execute('SELECT filename FROM attachments WHERE storage_key=?', (key,)).fetchone()
     if not known:
         raise HTTPException(status_code=400, detail='请选择已上传的附件')
+    check_slot(known['filename'], kind)
     try:
         attachment_file(key)
     except FileNotFoundError:
         raise HTTPException(status_code=400, detail='附件文件缺失，请重新上传')
+
+
+def expose_originals(record):
+    slots = original_files(record)
+    record['originals'] = slots
+    for slot, field in SLOT_FIELDS.items():
+        record.pop(slot + '_filename')
+        record[field] = slots[slot]['path'] if slots[slot] else None
+    default = default_original(record, slots)
+    record['attachment_path'] = default['path'] if default else None
+    record['attachment_filename'] = default['filename'] if default else None
+    return record
+
+
+def changed_attachments(conn, contract, existing):
+    slots = original_files(existing)
+    changes = {}
+    if 'attachment_path' in contract.model_fields_set:
+        key = contract.attachment_path or None
+        primary = default_original(existing, slots)
+        if key != (primary['path'] if primary else None):
+            check_attachment(conn, key)
+            changes['attachment_path'] = key
+            # A single-file client replaces the primary it was shown. Release an old
+            # typed alias of that file, while retaining the other independent slot.
+            if primary:
+                for field in SLOT_FIELDS.values():
+                    if field not in contract.model_fields_set and existing[field] == primary['path']:
+                        changes[field] = None
+    for kind, field in SLOT_FIELDS.items():
+        if field not in contract.model_fields_set:
+            continue
+        key = getattr(contract, field) or None
+        previous = slots[kind]['path'] if slots[kind] else None
+        if previous == key:
+            if key and not existing[field] and 'attachment_path' in changes and key == existing['attachment_path']:
+                changes[field] = key
+            continue
+        check_attachment(conn, key, kind)
+        changes[field] = key
+        if previous and previous == existing['attachment_path'] and 'attachment_path' not in changes:
+            # The old single attachment belongs to this slot. Replace or clear its alias too.
+            changes['attachment_path'] = key
+    return changes
+
 
 @router.get('')
 async def get_contracts(
@@ -38,7 +89,7 @@ async def get_contracts(
     category_id: Optional[int] = None,
     partner_id: Optional[int] = None,
     status: Optional[str] = None,
-    user: dict = Depends(get_current_user)
+    user: dict = Depends(require_permission('contract:read'))
 ):
     """获取合同列表"""
     conn = get_db_connection()
@@ -71,15 +122,14 @@ async def get_contracts(
     # 获取分页数据
     offset = (page - 1) * page_size
     cursor.execute(f'''
-        SELECT c.*, cc.name as category_name, a.filename AS attachment_filename
-        FROM contract_ledger c
-        LEFT JOIN attachments a ON a.storage_key = c.attachment_path
+        SELECT c.*, cc.name as category_name
+        FROM contract_ledger_files c
         LEFT JOIN contract_categories cc ON c.category_id = cc.id
         WHERE {where_sql}
         ORDER BY c.created_at DESC
         LIMIT ? OFFSET ?
     ''', params + [page_size, offset])
-    contracts = dict_list_from_rows(cursor.fetchall())
+    contracts = [expose_originals(dict(row)) for row in cursor.fetchall()]
     conn.close()
     
     return {
@@ -119,14 +169,13 @@ async def get_contract_warnings(user: dict = Depends(get_current_user)):
     return {'code': 200, 'data': warnings, 'warning_days': warning_days}
 
 @router.get('/{contract_id}')
-async def get_contract(contract_id: int, user: dict = Depends(get_current_user)):
+async def get_contract(contract_id: int, user: dict = Depends(require_permission('contract:read'))):
     """获取单个合同详情"""
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute('''
-        SELECT c.*, cc.name as category_name, p.name as partner_name_full, a.filename AS attachment_filename
-        FROM contract_ledger c
-        LEFT JOIN attachments a ON a.storage_key = c.attachment_path
+        SELECT c.*, cc.name as category_name, p.name as partner_name_full
+        FROM contract_ledger_files c
         LEFT JOIN contract_categories cc ON c.category_id = cc.id
         LEFT JOIN partners p ON c.partner_id = p.id
         WHERE c.id = ?
@@ -137,7 +186,7 @@ async def get_contract(contract_id: int, user: dict = Depends(get_current_user))
     if not contract:
         raise HTTPException(status_code=404, detail='合同不存在')
     
-    return {'code': 200, 'data': contract}
+    return {'code': 200, 'data': expose_originals(contract)}
 
 @router.post('')
 async def create_contract(
@@ -145,9 +194,15 @@ async def create_contract(
     user: dict = Depends(require_permission('contract:write'))
 ):
     """创建合同"""
-    check_attachment(contract.attachment_path)
     conn = get_db_connection()
     cursor = conn.cursor()
+    try:
+        check_attachment(conn, contract.attachment_path)
+        for kind, field in SLOT_FIELDS.items():
+            check_attachment(conn, getattr(contract, field), kind)
+    except HTTPException:
+        conn.close()
+        raise
     
     # 检查合同编号是否重复
     cursor.execute('SELECT id FROM contracts WHERE contract_no = ?', (contract.contract_no,))
@@ -168,11 +223,13 @@ async def create_contract(
     try:
         cursor.execute('''
             INSERT INTO contracts (contract_no, name, category_id, partner_id, partner_name, amount, 
-                                   sign_date, expire_date, description, attachment_path, status, created_by, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
+                                   sign_date, expire_date, description, attachment_path, electronic_attachment_path,
+                                   scan_attachment_path, status, created_by, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
         ''', (contract.contract_no, contract.name, contract.category_id, contract.partner_id,
               partner_name, contract.amount, contract.sign_date, contract.expire_date,
-              contract.description, contract.attachment_path or None, user['id'], datetime.now().isoformat(), datetime.now().isoformat()))
+              contract.description, contract.attachment_path or None, contract.electronic_attachment_path or None,
+              contract.scan_attachment_path or None, user['id'], datetime.now().isoformat(), datetime.now().isoformat()))
         contract_id = cursor.lastrowid
         conn.commit()
     except Exception as e:
@@ -196,7 +253,9 @@ async def update_contract(
     conn = get_db_connection()
     cursor = conn.cursor()
     
-    cursor.execute('SELECT * FROM contracts WHERE id = ?', (contract_id,))
+    cursor.execute('BEGIN IMMEDIATE')
+    cursor.execute('''SELECT f.*, stored.status AS stored_status FROM contract_ledger_files f
+                      JOIN contracts stored ON stored.id=f.id WHERE f.id=?''', (contract_id,))
     existing = dict_from_row(cursor.fetchone())
     if not existing:
         conn.close()
@@ -204,16 +263,12 @@ async def update_contract(
     
     update_fields = []
     update_values = []
-    if 'attachment_path' in contract.model_fields_set and contract.attachment_path != existing['attachment_path']:
-        try:
-            check_attachment(contract.attachment_path)
-        except HTTPException:
-            conn.close()
-            raise
-        update_fields.append('attachment_path = ?')
-        update_values.append(contract.attachment_path or None)
-
-    changes = contract.model_dump(exclude_unset=True, exclude={'attachment_path'})
+    changes = contract.model_dump(exclude_unset=True, exclude={'attachment_path', *SLOT_FIELDS.values()})
+    try:
+        changes.update(changed_attachments(conn, contract, existing))
+    except HTTPException:
+        conn.close()
+        raise
     if 'partner_id' in changes:
         if changes['partner_id'] is not None:
             partner = cursor.execute('SELECT name FROM partners WHERE id=?', (changes['partner_id'],)).fetchone()
@@ -223,10 +278,8 @@ async def update_contract(
             changes['partner_name'] = partner[0]
         elif existing['partner_id'] is not None and changes.get('partner_name') == existing['partner_name']:
             changes['partner_name'] = None
-    if changes.get('status') == 'expired' and existing['status'] == 'active':
-        displayed = cursor.execute('SELECT status FROM contract_ledger WHERE id=?', (contract_id,)).fetchone()[0]
-        if displayed == 'expired':
-            del changes['status']
+    if changes.get('status') == 'expired' and existing['stored_status'] == 'active' and existing['status'] == 'expired':
+        del changes['status']
     for field, value in changes.items():
         if field in ('name', 'category_id', 'status') and value is None:
             continue
@@ -239,10 +292,10 @@ async def update_contract(
         update_values.append(contract_id)
         
         cursor.execute(f'UPDATE contracts SET {", ".join(update_fields)} WHERE id = ?', update_values)
-        conn.commit()
+    conn.commit()
+    conn.close()
     
     log_contract_operation(contract_id, '修改', f'修改合同: {existing["name"]}', operator_id=user['id'])
-    conn.close()
     
     return {'code': 200, 'message': '更新成功'}
 
@@ -280,12 +333,14 @@ async def delete_contract(
 @router.post('/upload')
 def upload_attachment(
     file: UploadFile = File(...),
+    kind: Optional[Literal['electronic', 'scan']] = None,
     user: dict = Depends(require_permission('contract:write'))
 ):
     """上传合同附件"""
     filename = PureWindowsPath(file.filename or '').name
     if not filename or filename in ('.', '..') or any(ord(char) < 32 for char in filename):
         raise HTTPException(status_code=400, detail='附件名称无效')
+    check_slot(filename, kind)
     key = uuid4().hex
     path = UPLOAD_DIR / key
     try:
@@ -299,18 +354,21 @@ def upload_attachment(
     return {'code': 200, 'message': '上传成功', 'data': {'path': key, 'filename': filename}}
 
 @router.get('/{contract_id}/attachment')
-def download_attachment(contract_id: int, raw: bool = False, user: dict = Depends(require_permission('contract:read'))):
+def download_attachment(contract_id: int, raw: bool = False, kind: Optional[Literal['electronic', 'scan', 'legacy']] = None,
+                        user: dict = Depends(require_permission('contract:read'))):
     with closing(get_db_connection()) as conn:
-        row = conn.execute('''SELECT c.attachment_path, a.filename FROM contract_ledger c
-                              LEFT JOIN attachments a ON a.storage_key = c.attachment_path
-                              WHERE c.id=?''', (contract_id,)).fetchone()
-    if not row or not row['attachment_path']:
+        row = conn.execute('SELECT * FROM contract_ledger_files WHERE id=?', (contract_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail='合同不存在')
+    slots = original_files(row)
+    original = slots[kind] if kind else default_original(row, slots)
+    if not original:
         raise HTTPException(status_code=404, detail='合同没有附件')
     try:
-        path = attachment_file(row['attachment_path'])
+        path = attachment_file(original['path'])
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail='附件文件缺失')
-    filename = row['filename'] or path.name
+    filename = original['filename']
     headers = {'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}
     if raw:
         # The UI saves the blob itself. Advertising a second attachment download

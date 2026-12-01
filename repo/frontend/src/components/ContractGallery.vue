@@ -38,7 +38,7 @@
           <dt>到期日期</dt><dd><el-icon><Calendar /></el-icon>{{ active.expire_date || '未填写' }}</dd>
           <template v-if="daysLabel"><dt>合同期限</dt><dd class="deadline">{{ daysLabel }}</dd></template>
         </dl>
-        <ContractOriginal v-if="active.attachment_path" :key="active.id" :contract="active" class="summary-original" />
+        <ContractOriginal :key="active.id" :contract="active" class="summary-original" />
         <section class="summary-notes"><h4>合同备注</h4><p>{{ active.description || '暂无备注' }}</p></section>
         <div class="summary-actions">
           <button v-if="canWrite" type="button" class="summary-edit" @click="$emit('edit', active)"><el-icon><EditPen /></el-icon>编辑</button>

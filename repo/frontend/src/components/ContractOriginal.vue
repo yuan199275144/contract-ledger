@@ -1,46 +1,60 @@
 <template>
-  <div v-if="contract.attachment_path" class="contract-original" :class="{ compact }">
-    <span v-if="!compact" class="original-name" :title="filename"><el-icon aria-hidden="true"><Paperclip /></el-icon>{{ filename }}</span>
-    <el-button type="primary" link :loading="busy" :title="'导出 ' + filename" @click="exportOriginal">
-      <el-icon v-if="!busy" aria-hidden="true"><Download /></el-icon>导出原件
-    </el-button>
-    <small v-if="errorText" role="alert">{{ errorText }}</small>
+  <div v-if="files.length || compact || emptyText" class="contract-original" :class="{ compact }">
+    <div v-for="file in files" :key="file.kind" class="original-row" :data-kind="file.kind">
+      <div v-if="!compact" class="original-info">
+        <span class="original-type"><el-icon aria-hidden="true"><Document /></el-icon>{{ file.label }}</span>
+        <span class="original-name" :title="file.filename">{{ file.filename }}</span>
+      </div>
+      <el-button type="primary" link :loading="pending[file.kind]" :aria-label="'导出' + file.label"
+        :title="'导出 ' + file.filename" @click="exportOriginal(file)">
+        <el-icon v-if="!pending[file.kind]" aria-hidden="true"><Download /></el-icon>{{ compact ? '导出' + file.label : '导出' }}
+      </el-button>
+      <small v-if="errors[file.kind]" role="alert">{{ errors[file.kind] }}</small>
+    </div>
+    <span v-if="!files.length" class="original-empty">{{ emptyText || '—' }}</span>
   </div>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, reactive } from 'vue'
 import { downloadAttachment } from '@/api/contract'
 import { saveDownload } from '@/api/download'
 
-const props = defineProps({ contract: { type: Object, required: true }, compact: Boolean })
-const busy = ref(false)
-const errorText = ref('')
-// Older ledgers kept the filename directly in the attachment path.
-const filename = computed(() => props.contract.attachment_filename || props.contract.attachment_path?.split(/[\\/]/).pop())
+const props = defineProps({ contract: { type: Object, required: true }, compact: Boolean, emptyText: String })
+const labels = { electronic: '电子档', scan: '扫描件', legacy: '原有附件' }
+const files = computed(() => Object.entries(labels)
+  .filter(([kind]) => props.contract.originals?.[kind])
+  .map(([kind, label]) => ({ kind, label, filename: props.contract.originals[kind].filename })))
+const pending = reactive({})
+const errors = reactive({})
 
-async function exportOriginal() {
-  if (busy.value) return
-  const record = props.contract
-  const originalName = filename.value
-  busy.value = true
-  errorText.value = ''
+async function exportOriginal(file) {
+  if (pending[file.kind]) return
+  pending[file.kind] = true
+  errors[file.kind] = ''
   try {
-    const { blob, name } = await downloadAttachment(record.id)
-    saveDownload(blob, name || originalName)
+    const { blob, name } = await downloadAttachment(props.contract.id, file.kind)
+    saveDownload(blob, name || file.filename)
   } catch (error) {
-    errorText.value = error.response?.status === 404 ? '找不到这份原件，请检查附件是否仍在台账数据目录。' : '原件导出失败，可以重试。'
+    errors[file.kind] = error.response?.status === 404 ? '找不到这份原件，请检查附件是否仍在台账数据目录。' : '原件导出失败，可以重试。'
   } finally {
-    busy.value = false
+    pending[file.kind] = false
   }
 }
 </script>
 
 <style scoped>
-.contract-original { display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-width:0; }
-.original-name { display:inline-flex;align-items:baseline;gap:5px;min-width:0;color:inherit;overflow-wrap:anywhere; }
-.original-name .el-icon { flex:none;align-self:center; }
-.contract-original .el-button { margin:0;min-height:26px;gap:4px; }
-.contract-original small { flex-basis:100%;color:var(--el-color-danger-light-3); }
-.compact { display:inline-flex; }
+.contract-original { display:grid;min-width:0;gap:6px; }
+.original-row { display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 8px; }
+.original-row + .original-row { border-top:1px solid #a5d1c726;padding-top:6px; }
+.original-info { display:grid;min-width:0;gap:3px; }
+.original-type { display:inline-flex;align-items:center;gap:5px;color:#bdced1;font-size:12px;font-weight:600; }
+.original-row[data-kind=electronic] .original-type { color:#a8d5ef; }
+.original-row[data-kind=scan] .original-type { color:#eeae9c; }
+.original-name { overflow-wrap:anywhere;line-height:1.4;font-size:12px; }
+.contract-original .el-button { margin:0;min-height:27px;gap:4px;justify-self:start; }
+.contract-original small { grid-column:1/-1;color:var(--el-color-danger-light-3); }
+.compact { gap:0; }
+.compact .original-row { display:block;border:0;padding:0; }
+.compact small { display:block; }
 </style>

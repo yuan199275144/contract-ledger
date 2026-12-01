@@ -111,6 +111,8 @@ class PartnerUpdate(BaseModel):
 class ContractCreate(BaseModel):
     contract_no: str
     attachment_path: Optional[str] = None
+    electronic_attachment_path: Optional[str] = None
+    scan_attachment_path: Optional[str] = None
     name: str
     category_id: int
     partner_id: Optional[int] = None
@@ -122,6 +124,8 @@ class ContractCreate(BaseModel):
 
 class ContractUpdate(BaseModel):
     attachment_path: Optional[str] = None
+    electronic_attachment_path: Optional[str] = None
+    scan_attachment_path: Optional[str] = None
     name: Optional[str] = None
     category_id: Optional[int] = None
     partner_id: Optional[int] = None

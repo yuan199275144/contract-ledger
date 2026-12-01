@@ -2,11 +2,12 @@
 系统设置路由模块
 """
 from fastapi import APIRouter, HTTPException, Depends, Request
+from fastapi.responses import FileResponse
 from typing import Optional
 from datetime import datetime
 import sqlite3
 import zipfile
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -125,44 +126,91 @@ async def get_operation_logs(
         'page_size': page_size
     }
 
-@router.post('/backup')
-def backup_database(user: dict = Depends(require_permission('settings:manage'))):
-    """先制作一致的 SQLite 快照和附件归档，校验后再公布备份文件。"""
+def backup_source():
     source_file = get_db_path()
     if not source_file.is_file():
         raise HTTPException(status_code=404, detail='数据库文件不存在')
-    backup_dir = BACKUP_DIR
-    if not DESKTOP_TOKEN:
-        with closing(get_db_connection()) as conn:
-            row = conn.execute("SELECT setting_value FROM system_settings WHERE setting_key='backup_path'").fetchone()
-            if row and row[0]:
-                backup_dir = Path(row[0])
+    return source_file
+
+
+def write_verified_backup(source_file, directory):
+    """从同一数据库快照提取备份数据与附件清单，全部校验后才交给调用方。"""
+    snapshot = directory / source_file.name
+    with closing(get_db_connection()) as source, closing(sqlite3.connect(snapshot)) as target:
+        source.backup(target)
+        if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+            raise ValueError('SQLite 完整性检查失败')
+        keys = target.execute("""SELECT storage_key FROM attachments UNION
+            SELECT attachment_path FROM contracts WHERE COALESCE(attachment_path, '') != '' UNION
+            SELECT electronic_attachment_path FROM contracts WHERE COALESCE(electronic_attachment_path, '') != '' UNION
+            SELECT scan_attachment_path FROM contracts WHERE COALESCE(scan_attachment_path, '') != ''""").fetchall()
     stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-    backup_file = backup_dir / f'contract_management_{stamp}_{uuid4().hex[:8]}.zip'
+    archive = directory / f'contract_management_{stamp}_{uuid4().hex[:8]}.zip'
+    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
+        bundle.write(snapshot, source_file.name)
+        files = {attachment_file(key) for key, in keys}
+        for path in sorted(files):
+            bundle.write(path, f'uploads/{path.name}')
+    with zipfile.ZipFile(archive) as bundle:
+        if bundle.testzip() is not None:
+            raise ValueError('备份 ZIP 完整性检查失败')
+    snapshot.unlink()
+    return archive
+
+
+@contextmanager
+def backup_errors():
     try:
-        backup_dir.mkdir(parents=True, exist_ok=True)
-        with TemporaryDirectory(dir=backup_dir) as work:
-            snapshot = Path(work) / source_file.name
-            with closing(get_db_connection()) as source, closing(sqlite3.connect(snapshot)) as target:
-                source.backup(target)
-                if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
-                    raise ValueError('SQLite 完整性检查失败')
-                keys = target.execute("""SELECT storage_key FROM attachments UNION
-                    SELECT attachment_path FROM contracts WHERE COALESCE(attachment_path, '') != ''""").fetchall()
-            archive = Path(work) / 'backup.zip'
-            with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
-                bundle.write(snapshot, source_file.name)
-                files = {attachment_file(key) for key, in keys}
-                for path in sorted(files):
-                    bundle.write(path, f'uploads/{path.name}')
-            with zipfile.ZipFile(archive) as bundle:
-                if bundle.testzip() is not None:
-                    raise ValueError('备份 ZIP 完整性检查失败')
-            archive.replace(backup_file)
+        yield
     except (OSError, ValueError, sqlite3.Error, zipfile.BadZipFile) as exc:
         raise HTTPException(status_code=500, detail=f'备份失败: {exc}') from exc
+
+
+@router.post('/backup')
+def backup_database(user: dict = Depends(require_permission('settings:manage'))):
+    source_file = backup_source()
+    backup_dir = BACKUP_DIR
+    with backup_errors():
+        if not DESKTOP_TOKEN:
+            with closing(get_db_connection()) as conn:
+                row = conn.execute("SELECT setting_value FROM system_settings WHERE setting_key='backup_path'").fetchone()
+                if row and row[0]:
+                    backup_dir = Path(row[0])
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=backup_dir) as work:
+            archive = write_verified_backup(source_file, Path(work))
+            backup_file = archive.replace(backup_dir / archive.name)
     log_operation(user['id'], user['username'], '系统设置', '备份', f'数据备份: {backup_file}')
     return {'code': 200, 'message': '备份成功', 'data': {'backup_file': str(backup_file)}}
+
+
+class BackupExportResponse(FileResponse):
+    def __init__(self, archive, workspace):
+        super().__init__(archive, media_type='application/zip', stat_result=archive.stat(),
+                         headers={'X-Backup-Filename': archive.name, 'Cache-Control': 'no-store'})
+        self.workspace = workspace
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            # Also release the validated archive if the client disconnects while streaming.
+            self.workspace.cleanup()
+
+
+@router.post('/backup/export', response_class=FileResponse)
+def export_backup(user: dict = Depends(require_permission('settings:manage'))):
+    source_file = backup_source()
+    with backup_errors():
+        workspace = TemporaryDirectory(prefix='contract-ledger-export-')
+        try:
+            archive = write_verified_backup(source_file, Path(workspace.name))
+            response = BackupExportResponse(archive, workspace)
+            log_operation(user['id'], user['username'], '系统设置', '导出', f'导出台账备份: {archive.name}')
+            return response
+        except BaseException:
+            workspace.cleanup()
+            raise
 
 @router.get('/info')
 async def get_system_info(request: Request, user: dict = Depends(get_current_user)):
