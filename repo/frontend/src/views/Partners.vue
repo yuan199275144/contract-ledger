@@ -1,33 +1,29 @@
 <template>
   <div class="partners">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span>合作方管理</span>
-          <el-button type="primary" @click="handleAdd">
-            <el-icon><Plus /></el-icon>新增合作方
-          </el-button>
-        </div>
+    <ListPageHeader title="合作方管理" :total="tableData ? pagination.total : null" unit="家合作方">
+      <template #actions>
+        <el-button type="primary" @click="handleAdd"><el-icon><Plus /></el-icon>新增合作方</el-button>
       </template>
-      
-      <!-- 搜索 -->
-      <el-form :inline="true" :model="searchForm" style="margin-bottom: 20px">
-        <el-form-item label="名称">
-          <el-input v-model="searchForm.name" placeholder="请输入合作方名称" clearable @keyup.enter="handleSearch" />
-        </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="searchForm.status" placeholder="请选择状态" clearable>
-            <el-option label="启用" :value="1" />
-            <el-option label="禁用" :value="0" />
-          </el-select>
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="handleSearch">搜索</el-button>
-          <el-button @click="handleReset">重置</el-button>
-        </el-form-item>
-      </el-form>
-      
-      <el-table :data="tableData" v-loading="loading" style="width: 100%">
+      <template #filters>
+        <el-form :inline="true" :model="searchForm" @submit.prevent="handleSearch">
+          <el-form-item label="名称">
+            <el-input v-model="searchForm.name" placeholder="请输入合作方名称" clearable />
+          </el-form-item>
+          <el-form-item label="状态">
+            <el-select v-model="searchForm.status" placeholder="请选择状态" clearable>
+              <el-option label="启用" :value="1" />
+              <el-option label="禁用" :value="0" />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" native-type="submit">搜索</el-button>
+            <el-button @click="handleReset">重置</el-button>
+          </el-form-item>
+        </el-form>
+      </template>
+    </ListPageHeader>
+    <el-card>
+      <el-table :data="tableData ?? []" v-loading="loading" style="width: 100%">
         <el-table-column prop="name" label="合作方名称" min-width="180" />
         <el-table-column prop="contact_person" label="联系人" width="100" />
         <el-table-column prop="contact_phone" label="联系电话" width="130" />
@@ -94,12 +90,13 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
+import ListPageHeader from '@/components/ListPageHeader.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getPartners, createPartner, updatePartner, deletePartner } from '@/api/category'
 
 const loading = ref(false)
 const submitLoading = ref(false)
-const tableData = ref([])
+const tableData = ref(null)
 const dialogVisible = ref(false)
 const dialogTitle = ref('新增合作方')
 const formRef = ref()
@@ -122,16 +119,18 @@ const rules = {
   name: [{ required: true, message: '请输入合作方名称', trigger: 'blur' }]
 }
 
+let latestRequest = 0
 const fetchData = async () => {
+  const request = ++latestRequest
   loading.value = true
   try {
-    const res = await getPartners({ ...searchForm, ...pagination })
-    if (res.code === 200) {
+    const res = await getPartners({ ...searchForm, page: pagination.page, page_size: pagination.pageSize })
+    if (request === latestRequest && res.code === 200) {
       tableData.value = res.data
       pagination.total = res.total
     }
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 }
 
@@ -189,11 +188,3 @@ onMounted(() => {
   fetchData()
 })
 </script>
-
-<style scoped>
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-</style>

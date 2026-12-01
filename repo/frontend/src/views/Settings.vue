@@ -1,10 +1,10 @@
 <template>
   <div class="settings">
-    <el-row :gutter="20">
-      <el-col :span="12">
+    <header class="settings-title"><h1>系统设置</h1></header>
+    <div class="settings-grid">
         <el-card>
           <template #header>
-            <span>系统设置</span>
+            <h2 class="settings-heading"><el-icon><Setting /></el-icon>台账设置</h2>
           </template>
           <el-form :model="settingsForm" label-width="120px">
             <el-form-item label="公司名称">
@@ -18,19 +18,17 @@
             </el-form-item>
           </el-form>
         </el-card>
-      </el-col>
-      <el-col :span="12">
         <el-card>
           <template #header>
-            <span>数据备份</span>
+            <h2 class="settings-heading"><el-icon><Files /></el-icon>数据备份</h2>
           </template>
           <el-button type="primary" @click="handleBackup" :loading="backupLoading">立即备份</el-button>
           <p v-if="backupPath" style="margin-top: 10px; overflow-wrap: anywhere">备份已保存至 {{ backupPath }}</p>
         </el-card>
         
-        <el-card style="margin-top: 20px">
+        <el-card class="settings-info">
           <template #header>
-            <span>系统信息</span>
+            <h2 class="settings-heading"><el-icon><Monitor /></el-icon>系统信息</h2>
           </template>
           <el-descriptions :column="1" border>
             <el-descriptions-item label="系统版本">{{ systemInfo.version }}</el-descriptions-item>
@@ -40,12 +38,11 @@
             <el-descriptions-item label="分类总数">{{ systemInfo.category_count }}</el-descriptions-item>
           </el-descriptions>
         </el-card>
-      </el-col>
-    </el-row>
+    </div>
     
     <el-card style="margin-top: 20px">
       <template #header>
-        <span>操作日志</span>
+        <h2 class="settings-heading"><el-icon><Clock /></el-icon>操作日志</h2>
       </template>
       <el-table :data="logs" style="width: 100%">
         <el-table-column prop="username" label="用户" width="100" />
@@ -137,3 +134,16 @@ onMounted(() => {
   fetchLogs()
 })
 </script>
+
+<style scoped>
+.settings { min-width:0; }
+.settings-title { margin:2px 0 15px; }.settings-title h1 { margin:0; font-size:clamp(24px,2.3vw,33px); line-height:1.3; font-weight:640; }
+.settings-grid { display:grid; grid-template-columns:minmax(0,1.28fr) minmax(0,1fr); grid-template-rows:auto auto; align-items:start; gap:12px; }
+.settings-grid :deep(.el-card) { min-width:0; }
+.settings-grid :deep(.el-card:first-child) { grid-column:1; grid-row:1; }
+.settings-grid :deep(.el-card:nth-child(2)) { grid-column:1; grid-row:2; }
+.settings-info { grid-column:2; grid-row:1 / 3; }
+.settings-heading { margin:0; display:flex; gap:8px; align-items:center; font-size:15px; font-weight:620; }
+.settings-heading .el-icon { color:#9de5cb; }
+@media(max-width:880px) { .settings-grid { display:flex; flex-direction:column; }.settings-grid :deep(.el-card) { align-self:stretch; } }
+</style>

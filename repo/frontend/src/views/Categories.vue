@@ -1,16 +1,12 @@
 <template>
   <div class="categories">
-    <el-card>
-      <template #header>
-        <div class="card-header">
-          <span>合同分类管理</span>
-          <el-button type="primary" @click="handleAdd">
-            <el-icon><Plus /></el-icon>新增分类
-          </el-button>
-        </div>
+    <ListPageHeader title="合同分类管理" :total="tableData?.length" unit="个分类">
+      <template #actions>
+        <el-button type="primary" @click="handleAdd"><el-icon><Plus /></el-icon>新增分类</el-button>
       </template>
-      
-      <el-table :data="tableData" v-loading="loading" style="width: 100%">
+    </ListPageHeader>
+    <el-card>
+      <el-table :data="tableData ?? []" v-loading="loading" style="width: 100%">
         <el-table-column prop="name" label="分类名称" />
         <el-table-column prop="code" label="分类编码" width="120" />
         <el-table-column prop="description" label="描述" show-overflow-tooltip />
@@ -61,10 +57,11 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getCategories, createCategory, updateCategory, deleteCategory } from '@/api/category'
+import ListPageHeader from '@/components/ListPageHeader.vue'
 
 const loading = ref(false)
 const submitLoading = ref(false)
-const tableData = ref([])
+const tableData = ref(null)
 const dialogVisible = ref(false)
 const dialogTitle = ref('新增分类')
 const formRef = ref()
@@ -136,11 +133,3 @@ onMounted(() => {
   fetchData()
 })
 </script>
-
-<style scoped>
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-</style>

@@ -493,6 +493,11 @@ onMounted(async () => {
     const res = await getContract(route.query.id)
     handleEdit(res.data)
     router.replace({ path: '/contracts' })
+  } else if (route.query.action === 'new' && canWrite.value) {
+    handleAdd()
+    const query = { ...route.query }
+    delete query.action
+    router.replace({ path: route.path, query })
   }
 })
 onBeforeUnmount(() => {

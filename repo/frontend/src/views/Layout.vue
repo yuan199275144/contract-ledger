@@ -1,6 +1,6 @@
 <template>
   <div class="workspace-shell" :class="{ 'nav-folded': isCollapse, 'workspace-home': route.name === 'Contracts' }">
-    <div v-if="route.name === 'Contracts'" class="workspace-ambient" aria-hidden="true"></div>
+    <div class="workspace-ambient" aria-hidden="true"></div>
     <aside class="workspace-sidebar">
       <router-link class="workspace-brand" :to="hasPermission('contract:read') ? '/contracts' : '/dashboard'" aria-label="合同台账首页">
         <span class="workspace-mark" aria-hidden="true"><el-icon><DocumentCopy /></el-icon></span>
@@ -13,7 +13,7 @@
           :aria-current="activeMenu === item.path ? 'page' : undefined"
           :aria-label="item.label" :title="isCollapse ? item.label : undefined"
         >
-          <el-icon aria-hidden="true"><component :is="item.icon" /></el-icon>
+          <span class="workspace-nav-icon" aria-hidden="true"><el-icon><component :is="item.icon" /></el-icon></span>
           <span v-if="!isCollapse">{{ item.label }}</span>
           <el-icon v-if="!isCollapse && activeMenu === item.path" class="workspace-active-arrow" aria-hidden="true"><ArrowRight /></el-icon>
         </router-link>
@@ -45,6 +45,7 @@
     <div class="workspace-body">
       <header v-if="route.name !== 'Contracts'" class="workspace-header">
         <div class="workspace-path" aria-label="当前位置">
+          <el-icon aria-hidden="true"><Grid /></el-icon>
           <router-link :to="hasPermission('contract:read') ? '/contracts' : '/dashboard'">工作区</router-link>
           <i aria-hidden="true">/</i><strong>{{ pageName }}</strong>
         </div>
