@@ -2,7 +2,7 @@
 Pydantic 数据模型定义
 """
 from pydantic import BaseModel, Field
-from typing import Optional, List, Any
+from typing import Annotated, Optional, List, Any
 from datetime import date, datetime
 from enum import Enum
 
@@ -108,6 +108,10 @@ class PartnerUpdate(BaseModel):
     status: Optional[int] = None
 
 # 合同模型
+class ContractExportSelection(BaseModel):
+    ids: List[Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]] = Field(min_length=1)
+
+
 class OriginalAdditions(BaseModel):
     model_config = {'extra': 'forbid'}
     electronic: List[str] = Field(default_factory=list)

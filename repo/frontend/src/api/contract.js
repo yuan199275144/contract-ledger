@@ -71,3 +71,29 @@ export function getWarnings() {
 export function exportContracts(params) {
   return request.get('/contracts/export/excel', { params, responseType: 'blob' })
 }
+
+export async function exportSelectedContracts(ids) {
+  const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  try {
+    return await request.post('/contracts/export/selected', { ids }, {
+      responseType: 'blob',
+      timeout: 0,
+      validateStatus: status => status === 200,
+      transformResponse: [(blob, headers, status) => {
+        if (status !== 200) return blob
+        if (!(blob instanceof Blob) || !blob.size || blob.type.split(';')[0] !== mime) {
+          throw new Error('未收到有效的 Excel 文件，请重试。')
+        }
+        const encoded = headers['x-export-filename']
+        return { blob, filename: encoded ? decodeURIComponent(encoded) : '选中合同.xlsx' }
+      }]
+    })
+  } catch (error) {
+    const body = error.response?.data
+    if (body instanceof Blob && body.type.split(';')[0] === 'application/json') {
+      const problem = await new Response(body).json().catch(() => null)
+      if (typeof problem?.detail === 'string') throw new Error(problem.detail)
+    }
+    throw error
+  }
+}

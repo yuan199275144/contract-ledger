@@ -68,10 +68,11 @@ import ContractTimeline from './ContractTimeline.vue'
 import './contract-gallery.css'
 
 const props = defineProps({
-  rows: { type: Array, required: true }, loading: Boolean, filtered: Boolean, canWrite: Boolean, canDelete: Boolean
+  rows: { type: Array, required: true }, loading: Boolean, filtered: Boolean, canWrite: Boolean, canDelete: Boolean,
+  startInTable: Boolean
 })
 defineEmits(['view','edit','delete','renew','terminate','archive'])
-const mode = ref('cards')
+const mode = ref(props.startInTable ? 'table' : 'cards')
 const choice = ref(null)
 const directory = ref(null)
 const currencyFormat = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY', minimumFractionDigits: 2 })

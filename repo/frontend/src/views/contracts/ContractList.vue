@@ -14,7 +14,9 @@
           </form>
           <div class="contract-ledger-actions">
             <el-button class="contract-ledger-filter-toggle" aria-label="筛选" title="筛选" :aria-expanded="filtersOpen" aria-controls="contract-advanced-filters" @click="filtersOpen = !filtersOpen"><el-icon><Filter /></el-icon></el-button>
-            <el-button class="contract-ledger-export" aria-label="导出台账 Excel" title="导出台账 Excel" @click="handleExport"><el-icon><Download /></el-icon></el-button>
+            <el-button v-if="canExport" class="contract-ledger-export" title="导出当前筛选范围内的全部合同（Excel）" @click="handleExport">
+              <el-icon><Download /></el-icon>{{ filtered ? '导出筛选结果' : '导出全部' }}
+            </el-button>
             <el-button class="contract-ledger-add" type="primary" @click="handleAdd" v-if="canWrite">
               <el-icon><Plus /></el-icon>新增合同
             </el-button>
@@ -59,6 +61,7 @@
         :filtered="filtered"
         :can-write="canWrite"
         :can-delete="canDelete"
+        :start-in-table="!!returningTable"
         @view="handleView"
         @edit="handleEdit"
         @delete="handleCommand('delete', $event)"
@@ -67,7 +70,27 @@
         @archive="handleCommand('archive', $event)"
       >
         <template #table>
+          <div v-if="canExport" class="table-export-bar">
+            <span role="status">已选 <b>{{ selectedIds.size }}</b> 份</span>
+            <el-button link :disabled="!selectedIds.size" @click="clearSelection">清空选择</el-button>
+            <el-button type="primary" size="small" :disabled="!selectedIds.size" :loading="exportingSelection" @click="handleSelectedExport">
+              <el-icon><Download /></el-icon>导出所选 Excel
+            </el-button>
+          </div>
+          <p v-if="selectionError" class="table-export-error" role="alert">{{ selectionError }}</p>
           <el-table :data="tableData" v-loading="listState === 'loading'" row-key="id" class="contract-ledger-table" style="width: 100%">
+            <el-table-column v-if="canExport" width="76" align="center">
+              <template #header>
+                <label class="table-check" title="全选或取消选择当前页的合同">
+                  <input type="checkbox" aria-label="全选当前页" :checked="allPageSelected"
+                    :indeterminate="pageSelectedCount > 0 && !allPageSelected" @change="togglePage($event.target.checked)" />本页
+                </label>
+              </template>
+              <template #default="{ row }">
+                <input class="table-row-check" type="checkbox" :aria-label="'选择合同 ' + row.contract_no"
+                  :checked="selectedIds.has(row.id)" @click.stop @change="selectRow(row.id, $event.target.checked)" />
+              </template>
+            </el-table-column>
             <el-table-column prop="contract_no" label="合同编号" width="150" />
             <el-table-column prop="name" label="合同名称" min-width="200" show-overflow-tooltip />
             <el-table-column prop="category_name" label="分类" width="100" />
@@ -91,7 +114,7 @@
             </el-table-column>
             <el-table-column label="操作" width="200" fixed="right">
               <template #default="{ row }">
-                <el-button type="primary" link @click="handleView(row.id)">查看</el-button>
+                <el-button type="primary" link @click="viewTableDetail(row.id)">查看</el-button>
                 <el-button type="primary" link @click="handleEdit(row)" v-if="canWrite">编辑</el-button>
                 <el-dropdown @command="(cmd) => handleCommand(cmd, row)" v-if="canWrite || canDelete">
                   <el-button type="primary" link>更多<el-icon><ArrowDown /></el-icon></el-button>
@@ -207,18 +230,20 @@ import { ElMessage, ElMessageBox } from 'element-plus/es/components/index'
 import { useUserStore } from '@/stores/user'
 import ContractGallery from '@/components/ContractGallery.vue'
 import ContractOverviewStrip from '@/components/ContractOverviewStrip.vue'
-import { getContracts, getContract, createContract, updateContract, deleteContract, renewContract, terminateContract, archiveContract, exportContracts } from '@/api/contract'
+import { getContracts, getContract, createContract, updateContract, deleteContract, renewContract, terminateContract, archiveContract, exportContracts, exportSelectedContracts } from '@/api/contract'
 import { saveDownload } from '@/api/download'
 import ContractOriginal from '@/components/ContractOriginal.vue'
 import ContractOriginalFields from '@/components/ContractOriginalFields.vue'
 import { getCategories } from '@/api/category'
 import { getAllPartners } from '@/api/category'
+import { openTableDetail, takeReturningTable } from './tableReturn'
 
 const router = useRouter()
 const route = useRoute()
 const userStore = useUserStore()
 const overviewStrip = ref(null)
 const searchInput = ref(null)
+const returningTable = takeReturningTable()
 
 const listState = ref('loading')
 const submitLoading = ref(false)
@@ -229,8 +254,8 @@ const categories = ref([])
 const partners = ref([])
 
 const pagination = reactive({
-  page: 1,
-  pageSize: 10,
+  page: returningTable?.page ?? 1,
+  pageSize: returningTable?.pageSize ?? 10,
   total: 0
 })
 
@@ -238,11 +263,17 @@ const searchForm = reactive({
   name: '',
   category_id: null,
   partner_id: null,
-  status: ''
+  status: '',
+  ...returningTable?.filters
 })
-const filtersOpen = ref(false)
-const appliedFilters = ref({})
+const filtersOpen = ref(returningTable?.filtersOpen ?? false)
+const appliedFilters = ref(returningTable?.filters ?? {})
 const filtered = computed(() => Object.keys(appliedFilters.value).length > 0)
+const selectedIds = reactive(new Set(returningTable?.ids))
+const pageSelectedCount = computed(() => tableData.value.filter(row => selectedIds.has(row.id)).length)
+const allPageSelected = computed(() => tableData.value.length > 0 && pageSelectedCount.value === tableData.value.length)
+const exportingSelection = ref(false)
+const selectionError = ref('')
 
 const dialogVisible = ref(false)
 const dialogTitle = ref('新增合同')
@@ -291,6 +322,7 @@ const closeForm = (done) => {
 const hasPermission = (permission) => userStore.hasPermission(permission)
 const canWrite = computed(() => hasPermission('contract:write'))
 const canDelete = computed(() => hasPermission('contract:delete'))
+const canExport = computed(() => hasPermission('statistics:view'))
 
 const formatMoney = (value) => {
   if (!value) return '¥0'
@@ -344,7 +376,9 @@ let searchTimer
 const handleSearch = () => {
   window.clearTimeout(searchTimer)
   const values = { ...searchForm, name: searchForm.name.trim() }
-  appliedFilters.value = Object.fromEntries(Object.entries(values).filter(([, value]) => value != null && value !== ''))
+  const next = Object.fromEntries(Object.entries(values).filter(([, value]) => value != null && value !== ''))
+  if (Object.keys(searchForm).some(key => next[key] !== appliedFilters.value[key])) clearSelection()
+  appliedFilters.value = next
   pagination.page = 1
   fetchData()
 }
@@ -390,6 +424,63 @@ const handleView = (id) => {
   router.push(`/contracts/${id}`)
 }
 
+function viewTableDetail(id) {
+  return openTableDetail(router, id, {
+    page: pagination.page, pageSize: pagination.pageSize, filters: { ...appliedFilters.value },
+    filtersOpen: filtersOpen.value, ids: [...selectedIds]
+  })
+}
+
+function selectRow(id, checked) {
+  selectionError.value = ''
+  if (checked) selectedIds.add(id)
+  else selectedIds.delete(id)
+}
+
+function togglePage(checked) {
+  for (const { id } of tableData.value) selectRow(id, checked)
+}
+
+function clearSelection() {
+  selectedIds.clear()
+  selectionError.value = ''
+}
+
+async function handleSelectedExport() {
+  if (exportingSelection.value || !selectedIds.size) return
+  const ids = [...selectedIds]
+  exportingSelection.value = true
+  selectionError.value = ''
+  try {
+    let handle
+    if (window.isSecureContext && typeof window.showSaveFilePicker === 'function') {
+      const now = new Date()
+      const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(value => String(value).padStart(2, '0')).join('-')
+      try {
+        handle = await window.showSaveFilePicker({
+          suggestedName: '选中合同_' + date + '.xlsx',
+          types: [{ description: 'Excel 工作簿', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }]
+        })
+      } catch (error) {
+        if (error.name === 'AbortError') return
+        if (error.name !== 'SecurityError' && error.name !== 'NotSupportedError') throw error
+      }
+    }
+    const { blob, filename } = await exportSelectedContracts(ids)
+    if (handle) {
+      const stream = blob.stream()
+      await stream.pipeTo(await handle.createWritable())
+      ElMessage.success('已保存 ' + handle.name)
+    } else {
+      saveDownload(blob, filename)
+    }
+  } catch (error) {
+    selectionError.value = error.isAxiosError || error instanceof DOMException ? '所选合同导出失败，请重试。' : error.message
+  } finally {
+    exportingSelection.value = false
+  }
+}
+
 const refreshAfterContractChange = () => {
   fetchData()
   overviewStrip.value?.refresh()
@@ -424,6 +515,7 @@ const handleCommand = async (command, row) => {
   if (command === 'delete') {
     ElMessageBox.confirm('确定要删除该合同吗？', '提示', { type: 'warning' }).then(async () => {
       await deleteContract(row.id)
+      selectRow(row.id, false)
       ElMessage.success('删除成功')
       refreshAfterContractChange()
     })
@@ -506,6 +598,14 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.contract-ledger-export .el-icon, .table-export-bar .el-icon { margin-right:4px; }
+.table-export-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:10px 13px; font-size:13px; }
+.table-export-bar span { margin-right:auto; color:var(--el-text-color-secondary); }
+.table-export-bar b { font-variant-numeric:tabular-nums; color:var(--el-text-color-primary); }
+.table-export-bar .el-button { margin:0; }
+.table-check { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
+.table-check input, .table-row-check { width:16px; height:16px; margin:0; vertical-align:middle; accent-color:#8ce8bb; cursor:pointer; }
+.table-export-error { padding:0 13px 8px; margin:0; color:var(--el-color-danger); font-size:13px; }
 :global(.contract-entry-dialog) { display:flex; flex-direction:column; max-height:calc(100dvh - 24px); }
 :global(.contract-entry-dialog > .el-dialog__body) { min-height:0; overflow-y:auto; }
 :global(.contract-entry-dialog > .el-dialog__header), :global(.contract-entry-dialog > .el-dialog__footer) { flex:none; }

@@ -2,7 +2,7 @@
 合同管理路由模块
 """
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from typing import Literal, Optional
 from datetime import datetime, timedelta
 import shutil
@@ -11,7 +11,7 @@ from pathlib import PureWindowsPath
 from urllib.parse import quote
 from uuid import uuid4
 from ..attachments import SLOT_FIELDS, SLOT_SUFFIXES, attachment_file, default_original, file_slot, read_originals, store_originals
-from ..models.schemas import ContractCreate, ContractUpdate, ContractRenewal, ContractTermination
+from ..models.schemas import ContractCreate, ContractUpdate, ContractRenewal, ContractTermination, ContractExportSelection
 from ..database import UPLOAD_DIR, get_db_connection, dict_list_from_rows
 from ..utils.auth import get_current_user, require_permission
 from ..utils.logger import write_operation, log_contract_operation
@@ -428,6 +428,38 @@ async def archive_contract(
         conn.execute("UPDATE contracts SET status='archived', updated_at=? WHERE id=?", (datetime.now().isoformat(), contract_id))
         log_contract_operation(conn, contract_id, user, '归档', '合同归档')
     return {'code': 200, 'message': '归档成功'}
+
+@router.post('/export/selected')
+def export_selected_contracts(selection: ContractExportSelection,
+                              user: dict = Depends(require_permission('statistics:view'))):
+    """每份选中的合同占一行，保留勾选顺序和原件顺序。"""
+    from ..utils.export import export_selected_to_excel, selected_excel_row
+
+    ids = list(dict.fromkeys(selection.ids))
+    if len(ids) > 1_048_575:
+        raise HTTPException(status_code=422, detail='合同数量超过 Excel 单张工作表上限，请分批导出')
+    rows = []
+    with closing(get_db_connection()) as conn:
+        conn.execute('BEGIN')
+        for start in range(0, len(ids), 500):
+            batch = ids[start:start + 500]
+            placeholders = ','.join('?' for _ in batch)
+            records = {row['id']: row for row in conn.execute(f"""
+                SELECT id, name, amount, expire_date, description FROM contracts
+                WHERE id IN ({placeholders})""", batch)}
+            if len(records) != len(batch):
+                raise HTTPException(status_code=409, detail='所选合同中有记录已不存在，请刷新列表后重新选择')
+            originals = read_originals(conn, batch)
+            try:
+                rows.extend(selected_excel_row(records[key], originals[key]) for key in batch)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    filename = '选中合同_' + datetime.now().strftime('%Y-%m-%d') + '.xlsx'
+    return Response(content=export_selected_to_excel(rows),
+                    media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    headers={'X-Export-Filename': quote(filename, safe=''), 'Cache-Control': 'no-store'})
+
 
 @router.get('/export/excel')
 async def export_contracts(
