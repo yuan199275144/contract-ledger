@@ -73,9 +73,18 @@
           <div v-if="canExport" class="table-export-bar">
             <span role="status">已选 <b>{{ selectedIds.size }}</b> 份</span>
             <el-button link :disabled="!selectedIds.size" @click="clearSelection">清空选择</el-button>
-            <el-button type="primary" size="small" :disabled="!selectedIds.size" :loading="exportingSelection" @click="handleSelectedExport">
-              <el-icon><Download /></el-icon>导出所选 Excel
+            <el-button type="primary" size="small" :disabled="!selectedIds.size" :loading="exportingSelection" @click="handleSelectedExport('xlsx')">
+              <el-icon><Download /></el-icon>导出所选 Excel（含原件）
             </el-button>
+            <el-dropdown trigger="click" :disabled="!selectedIds.size || exportingSelection" @command="handleSelectedExport">
+              <el-button size="small" :disabled="!selectedIds.size || exportingSelection">更多导出方式<el-icon><ArrowDown /></el-icon></el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="zip">分享包 ZIP（台账和原件）</el-dropdown-item>
+                  <el-dropdown-item command="ledger">仅台账 Excel</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </div>
           <p v-if="selectionError" class="table-export-error" role="alert">{{ selectionError }}</p>
           <el-table :data="tableData" v-loading="listState === 'loading'" row-key="id" class="contract-ledger-table" style="width: 100%">
@@ -230,7 +239,7 @@ import { ElMessage, ElMessageBox } from 'element-plus/es/components/index'
 import { useUserStore } from '@/stores/user'
 import ContractGallery from '@/components/ContractGallery.vue'
 import ContractOverviewStrip from '@/components/ContractOverviewStrip.vue'
-import { getContracts, getContract, createContract, updateContract, deleteContract, renewContract, terminateContract, archiveContract, exportContracts, exportSelectedContracts } from '@/api/contract'
+import { getContracts, getContract, createContract, updateContract, deleteContract, renewContract, terminateContract, archiveContract, exportContracts, exportSelectedContracts, selectionFormats } from '@/api/contract'
 import { saveDownload } from '@/api/download'
 import ContractOriginal from '@/components/ContractOriginal.vue'
 import ContractOriginalFields from '@/components/ContractOriginalFields.vue'
@@ -446,9 +455,10 @@ function clearSelection() {
   selectionError.value = ''
 }
 
-async function handleSelectedExport() {
+async function handleSelectedExport(format) {
   if (exportingSelection.value || !selectedIds.size) return
   const ids = [...selectedIds]
+  const spec = selectionFormats[format]
   exportingSelection.value = true
   selectionError.value = ''
   try {
@@ -458,20 +468,27 @@ async function handleSelectedExport() {
       const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(value => String(value).padStart(2, '0')).join('-')
       try {
         handle = await window.showSaveFilePicker({
-          suggestedName: '选中合同_' + date + '.xlsx',
-          types: [{ description: 'Excel 工作簿', accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] } }]
+          suggestedName: spec.name + '_' + date + spec.extension,
+          types: [{ description: spec.description, accept: { [spec.type]: [spec.extension] } }]
         })
       } catch (error) {
         if (error.name === 'AbortError') return
         if (error.name !== 'SecurityError' && error.name !== 'NotSupportedError') throw error
       }
     }
-    const { blob, filename } = await exportSelectedContracts(ids)
+    const { stream, filename } = await exportSelectedContracts(ids, format)
     if (handle) {
-      const stream = blob.stream()
-      await stream.pipeTo(await handle.createWritable())
+      let writable
+      try {
+        writable = await handle.createWritable()
+      } catch (error) {
+        await stream.cancel()
+        throw error
+      }
+      await stream.pipeTo(writable)
       ElMessage.success('已保存 ' + handle.name)
     } else {
+      const blob = await new Response(stream, { headers: { 'Content-Type': spec.type } }).blob()
       saveDownload(blob, filename)
     }
   } catch (error) {

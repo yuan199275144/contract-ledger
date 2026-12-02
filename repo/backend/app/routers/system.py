@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 from ..attachments import attachment_file
+from ..utils.downloads import TemporaryExportResponse
 from ..models.schemas import SystemSettingUpdate
 from ..database import BACKUP_DIR, DESKTOP_TOKEN, UPLOAD_DIR, get_db_connection, get_db_path, dict_list_from_rows, write_database_snapshot
 from ..utils.auth import get_current_user, require_permission
@@ -183,20 +184,6 @@ def backup_database(user: dict = Depends(require_permission('settings:manage')))
     return {'code': 200, 'message': '备份成功', 'data': {'backup_file': str(backup_file)}}
 
 
-class BackupExportResponse(FileResponse):
-    def __init__(self, archive, workspace):
-        super().__init__(archive, media_type='application/zip', stat_result=archive.stat(),
-                         headers={'X-Backup-Filename': archive.name, 'Cache-Control': 'no-store'})
-        self.workspace = workspace
-
-    async def __call__(self, scope, receive, send):
-        try:
-            await super().__call__(scope, receive, send)
-        finally:
-            # Also release the validated archive if the client disconnects while streaming.
-            self.workspace.cleanup()
-
-
 @router.post('/backup/export', response_class=FileResponse)
 def export_backup(user: dict = Depends(require_permission('settings:manage'))):
     source_file = backup_source()
@@ -204,7 +191,8 @@ def export_backup(user: dict = Depends(require_permission('settings:manage'))):
         workspace = TemporaryDirectory(prefix='contract-ledger-export-')
         try:
             archive = write_verified_backup(source_file, Path(workspace.name))
-            response = BackupExportResponse(archive, workspace)
+            response = TemporaryExportResponse(archive, workspace, media_type='application/zip', headers={
+                'X-Backup-Filename': archive.name, 'Cache-Control': 'no-store'})
             log_operation(user['id'], user['username'], '系统设置', '导出', f'导出台账备份: {archive.name}')
             return response
         except BaseException:

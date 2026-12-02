@@ -72,27 +72,37 @@ export function exportContracts(params) {
   return request.get('/contracts/export/excel', { params, responseType: 'blob' })
 }
 
-export async function exportSelectedContracts(ids) {
-  const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+const workbookType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+export const selectionFormats = {
+  xlsx: { type: workbookType, extension: '.xlsx', name: '选中合同及原件', description: '含原件的 Excel 工作簿' },
+  zip: { type: 'application/zip', extension: '.zip', name: '合同分享包', description: '台账与原件 ZIP' },
+  ledger: { type: workbookType, extension: '.xlsx', name: '选中合同台账', description: 'Excel 台账' }
+}
+
+export async function exportSelectedContracts(ids, format) {
+  const spec = selectionFormats[format]
   try {
-    return await request.post('/contracts/export/selected', { ids }, {
-      responseType: 'blob',
+    const { stream, headers } = await request.post('/contracts/export/selected', { ids }, {
+      params: { format },
+      adapter: 'fetch',
+      responseType: 'stream',
       timeout: 0,
       validateStatus: status => status === 200,
-      transformResponse: [(blob, headers, status) => {
-        if (status !== 200) return blob
-        if (!(blob instanceof Blob) || !blob.size || blob.type.split(';')[0] !== mime) {
-          throw new Error('未收到有效的 Excel 文件，请重试。')
-        }
-        const encoded = headers['x-export-filename']
-        return { blob, filename: encoded ? decodeURIComponent(encoded) : '选中合同.xlsx' }
-      }]
+      transformResponse: [(stream, headers) => ({ stream, headers })]
     })
+    if (!stream || headers['content-type']?.split(';')[0] !== spec.type || !(Number(headers['content-length']) > 0)) {
+      await stream?.cancel()
+      throw new Error('未收到有效的导出文件，请重试。')
+    }
+    const encoded = headers['x-export-filename']
+    return { stream, filename: encoded ? decodeURIComponent(encoded) : spec.name + spec.extension }
   } catch (error) {
-    const body = error.response?.data
-    if (body instanceof Blob && body.type.split(';')[0] === 'application/json') {
-      const problem = await new Response(body).json().catch(() => null)
+    const data = error.response?.data
+    if (data?.headers?.['content-type']?.split(';')[0] === 'application/json') {
+      const problem = await new Response(data.stream).json().catch(() => null)
       if (typeof problem?.detail === 'string') throw new Error(problem.detail)
+    } else if (data?.stream) {
+      await data.stream.cancel().catch(() => {})
     }
     throw error
   }
