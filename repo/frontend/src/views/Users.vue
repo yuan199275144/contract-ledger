@@ -100,7 +100,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus/es/components/index'
 import { getUsers, createUser, updateUser, deleteUser, resetPassword, getAllRoles } from '@/api/system'
 
 const loading = ref(false)

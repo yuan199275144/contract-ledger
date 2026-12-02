@@ -55,7 +55,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus/es/components/index'
 import { getCategories, createCategory, updateCategory, deleteCategory } from '@/api/category'
 import ListPageHeader from '@/components/ListPageHeader.vue'
 

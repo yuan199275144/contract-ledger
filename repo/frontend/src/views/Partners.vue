@@ -91,7 +91,7 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import ListPageHeader from '@/components/ListPageHeader.vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus/es/components/index'
 import { getPartners, createPartner, updatePartner, deletePartner } from '@/api/category'
 
 const loading = ref(false)

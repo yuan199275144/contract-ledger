@@ -61,7 +61,7 @@
 
 <script setup>
 import { computed, ref, reactive, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/index'
 import { useUserStore } from '@/stores/user'
 import { getWarnings, renewContract } from '@/api/contract'
 

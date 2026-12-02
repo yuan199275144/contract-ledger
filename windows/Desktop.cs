@@ -14,8 +14,8 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: System.Reflection.AssemblyTitle("个人合同台账")]
 [assembly: System.Reflection.AssemblyProduct("个人合同台账")]
-[assembly: System.Reflection.AssemblyVersion("1.1.6.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.1.6.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.7.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.7.0")]
 
 namespace PersonalLedger
 {
@@ -129,66 +129,12 @@ namespace PersonalLedger
                 var random = new byte[32];
                 using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(random);
                 var token = BitConverter.ToString(random).Replace("-", "");
-                var root = AppDomain.CurrentDomain.BaseDirectory;
-                var start = new ProcessStartInfo(Path.Combine(root, "runtime", "python.exe"), "-B -u desktop_server.py");
-                start.WorkingDirectory = Path.Combine(root, "app");
-                start.CreateNoWindow = true;
-                start.UseShellExecute = false;
-                start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = true;
-                start.StandardErrorEncoding = Encoding.UTF8;
-                start.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
-                start.EnvironmentVariables["CONTRACT_LEDGER_DESKTOP_TOKEN"] = token;
-                start.EnvironmentVariables["CONTRACT_LEDGER_DATA_DIR"] = dataDir;
-                start.EnvironmentVariables["CONTRACT_LEDGER_FRONTEND_DIR"] = Path.Combine(root, "app", "frontend");
-                backend = new Process { StartInfo = start, EnableRaisingEvents = true };
-                backend.ErrorDataReceived += (s, e) => {
-                    if (e.Data == null) return;
-                    lock (diagnostics) {
-                        if (diagnostics.Length > 16000) diagnostics.Remove(0, 8000);
-                        diagnostics.AppendLine(e.Data);
-                    }
-                };
-                backend.Exited += (s, e) => {
-                    if (!closing && IsHandleCreated && !IsDisposed)
-                        try { BeginInvoke((Action)(() => {
-                            if (!closing && origin != null) ErrorAndClose("后台服务意外停止。");
-                        })); } catch (InvalidOperationException) { }
-                };
-                backend.Start();
-                backend.BeginErrorReadLine();
-                var firstLine = backend.StandardOutput.ReadLineAsync();
-                if (await Task.WhenAny(firstLine, Task.Delay(20000)) != firstLine)
-                    throw new TimeoutException("等待台账服务启动超时。");
-                int port;
-                if (!int.TryParse(await firstLine, out port) || port < 1 || port > 65535)
-                    throw new IOException("台账服务启动失败。");
-                var local = new Uri("http://127.0.0.1:" + port + "/");
-                var startupClock = Stopwatch.StartNew();
-                while (true)
-                {
-                    if (closing) return;
-                    if (backend.HasExited) throw new IOException("台账服务启动失败。");
-                    if (startupClock.Elapsed > TimeSpan.FromSeconds(60)) throw new IOException("等待台账服务就绪超时。");
-                    var request = (HttpWebRequest)WebRequest.Create(new Uri(local, "api/health"));
-                    request.Proxy = null;
-                    try
-                    {
-                        var pending = request.GetResponseAsync();
-                        if (await Task.WhenAny(pending, Task.Delay(2000)) != pending) request.Abort();
-                        using (var response = await pending) { }
-                        break;
-                    }
-                    catch (WebException ex)
-                    {
-                        if (ex.Response != null) ex.Response.Close();
-                    }
-                    await Task.Delay(150);
-                }
-                origin = local;
-                var profile = Path.Combine(Program.UserDir, "WebView2");
-                var environment = await CoreWebView2Environment.CreateAsync(null, profile);
-                await browser.EnsureCoreWebView2Async(environment);
+                // The renderer needs its profile, but only navigation needs the local service.
+                var serverReady = StartServer(token);
+                await Task.WhenAll(serverReady, InitializeBrowser());
                 if (closing) return;
+                origin = await serverReady;
+                if (backend.HasExited) throw new IOException("台账服务启动失败。");
                 browser.CoreWebView2.Settings.IsStatusBarEnabled = false;
                 browser.CoreWebView2.Settings.AreDevToolsEnabled = false;
                 browser.CoreWebView2.NavigationStarting += (s, e) => {
@@ -209,6 +155,73 @@ namespace PersonalLedger
                 ErrorAndClose("此电脑缺少 Microsoft Edge WebView2 运行时。请安装微软的 x64 Evergreen 运行时后再打开台账。");
             }
             catch (Exception ex) { if (!closing) ErrorAndClose(ex.Message); }
+        }
+
+        private async Task InitializeBrowser()
+        {
+            var profile = Path.Combine(Program.UserDir, "WebView2");
+            var environment = await CoreWebView2Environment.CreateAsync(null, profile);
+            if (!closing) await browser.EnsureCoreWebView2Async(environment);
+        }
+
+        private async Task<Uri> StartServer(string token)
+        {
+            var root = AppDomain.CurrentDomain.BaseDirectory;
+            var start = new ProcessStartInfo(Path.Combine(root, "runtime", "python.exe"), "-B -u desktop_server.py");
+            start.WorkingDirectory = Path.Combine(root, "app");
+            start.CreateNoWindow = true;
+            start.UseShellExecute = false;
+            start.RedirectStandardInput = start.RedirectStandardOutput = start.RedirectStandardError = true;
+            start.StandardErrorEncoding = Encoding.UTF8;
+            start.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+            start.EnvironmentVariables["CONTRACT_LEDGER_DESKTOP_TOKEN"] = token;
+            start.EnvironmentVariables["CONTRACT_LEDGER_DATA_DIR"] = dataDir;
+            start.EnvironmentVariables["CONTRACT_LEDGER_FRONTEND_DIR"] = Path.Combine(root, "app", "frontend");
+            backend = new Process { StartInfo = start, EnableRaisingEvents = true };
+            backend.ErrorDataReceived += (s, e) => {
+                if (e.Data == null) return;
+                lock (diagnostics) {
+                    if (diagnostics.Length > 16000) diagnostics.Remove(0, 8000);
+                    diagnostics.AppendLine(e.Data);
+                }
+            };
+            backend.Exited += (s, e) => {
+                if (!closing && IsHandleCreated && !IsDisposed)
+                    try { BeginInvoke((Action)(() => {
+                        if (!closing && origin != null) ErrorAndClose("后台服务意外停止。");
+                    })); } catch (InvalidOperationException) { }
+            };
+            backend.Start();
+            backend.BeginErrorReadLine();
+            var firstLine = backend.StandardOutput.ReadLineAsync();
+            if (await Task.WhenAny(firstLine, Task.Delay(20000)) != firstLine)
+                throw new TimeoutException("等待台账服务启动超时。");
+            int port;
+            if (!int.TryParse(await firstLine, out port) || port < 1 || port > 65535)
+                throw new IOException("台账服务启动失败。");
+            var local = new Uri("http://127.0.0.1:" + port + "/");
+            var startupClock = Stopwatch.StartNew();
+            while (true)
+            {
+                if (closing) return null;
+                if (backend.HasExited) throw new IOException("台账服务启动失败。");
+                if (startupClock.Elapsed > TimeSpan.FromSeconds(60)) throw new IOException("等待台账服务就绪超时。");
+                var request = (HttpWebRequest)WebRequest.Create(new Uri(local, "api/health"));
+                request.Proxy = null;
+                try
+                {
+                    var pending = request.GetResponseAsync();
+                    if (await Task.WhenAny(pending, Task.Delay(2000)) != pending) request.Abort();
+                    using (var response = await pending) { }
+                    break;
+                }
+                catch (WebException ex)
+                {
+                    if (ex.Response != null) ex.Response.Close();
+                }
+                await Task.Delay(150);
+            }
+            return local;
         }
 
         private void ErrorAndClose(string message)

@@ -77,7 +77,7 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/index'
 import { getSystemSettings, updateSystemSetting, backupDatabase, exportBackup, getSystemInfo, getOperationLogs } from '@/api/system'
 import { saveDownload } from '@/api/download'
 

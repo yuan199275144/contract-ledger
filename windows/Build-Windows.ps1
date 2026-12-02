@@ -38,6 +38,14 @@ if (!$AssembleOnly) {
 }
 & $BuildPython "$PSScriptRoot\assemble.py" app $payload --sdk $sdk
 if ($LASTEXITCODE) { throw 'Application assembly failed' }
+$startupArchive = Join-Path $payload ('startup-' + [guid]::NewGuid().ToString('n') + '.tmp')
+try {
+    & "$payload\runtime\python.exe" -B "$PSScriptRoot\prepare_startup_cache.py" $startupArchive
+    if ($LASTEXITCODE) { throw 'Desktop startup cache build failed' }
+    Move-Item -LiteralPath $startupArchive -Destination (Join-Path $payload 'runtime\python312.zip') -Force
+} finally {
+    if (Test-Path -LiteralPath $startupArchive) { Remove-Item -LiteralPath $startupArchive }
+}
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $compiler /nologo /optimize+ /target:winexe /platform:x64 /codepage:65001 "/out:$payload\ContractLedger.exe" "/win32icon:$PSScriptRoot\Ledger.ico" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.dll "/r:$payload\Microsoft.Web.WebView2.Core.dll" "/r:$payload\Microsoft.Web.WebView2.WinForms.dll" "$PSScriptRoot\Desktop.cs"
 if ($LASTEXITCODE) { throw 'Desktop launcher build failed' }

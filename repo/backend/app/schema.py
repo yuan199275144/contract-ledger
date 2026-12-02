@@ -174,8 +174,8 @@ def init_default_data():
     cursor.execute('BEGIN IMMEDIATE')
     cursor.execute("SELECT COUNT(*) FROM roles")
     if cursor.fetchone()[0] > 0:
-        if DESKTOP_TOKEN:
-            cursor.execute("""INSERT OR IGNORE INTO users (username, password, real_name, role_id)
+        if DESKTOP_TOKEN and not cursor.execute("SELECT 1 FROM users WHERE username='desktop'").fetchone():
+            cursor.execute("""INSERT INTO users (username, password, real_name, role_id)
                               SELECT 'desktop', '!', '本机用户', id FROM roles WHERE code='super_admin'""")
             conn.commit()
         print("默认数据已存在，跳过初始化")

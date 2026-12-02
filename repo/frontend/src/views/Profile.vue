@@ -42,7 +42,7 @@
 
 <script setup>
 import { ref, reactive } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage } from 'element-plus/es/components/index'
 import { useUserStore } from '@/stores/user'
 import { changePassword } from '@/api/auth'
 

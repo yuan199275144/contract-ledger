@@ -201,7 +201,7 @@
 <script setup>
 import { computed, ref, reactive, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus/es/components/index'
 import { useUserStore } from '@/stores/user'
 import ContractGallery from '@/components/ContractGallery.vue'
 import ContractOverviewStrip from '@/components/ContractOverviewStrip.vue'
