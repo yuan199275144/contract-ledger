@@ -32,9 +32,9 @@ export function uploadAttachment(file, kind) {
   return request.post('/contracts/upload', formData, { params: { kind }, timeout: 0 })
 }
 
-export function downloadAttachment(id, kind) {
+export function downloadAttachment(id, kind, key) {
   return request.get(`/contracts/${id}/attachment`, {
-    params: { raw: true, kind },
+    params: { raw: true, kind, key },
     responseType: 'blob',
     timeout: 0,
     validateStatus: status => status === 200,

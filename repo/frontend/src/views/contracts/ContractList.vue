@@ -125,7 +125,8 @@
     </el-card>
     
     <!-- 新增/编辑对话框 -->
-    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="600px" destroy-on-close :before-close="closeForm">
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="600px" class="contract-entry-dialog"
+      align-center destroy-on-close :before-close="closeForm">
       <el-form ref="formRef" :model="form" :rules="rules" :disabled="submitLoading" label-width="100px">
         <el-form-item label="合同编号" prop="contract_no">
           <el-input v-model="form.contract_no" placeholder="请输入合同编号" :disabled="!!currentId" />
@@ -152,7 +153,8 @@
         <el-form-item label="到期日期">
           <el-date-picker v-model="form.expire_date" type="date" placeholder="请选择到期日期" value-format="YYYY-MM-DD" style="width: 100%" />
         </el-form-item>
-        <ContractOriginalFields v-if="dialogVisible" ref="originalFields" :originals="editingOriginals" :disabled="submitLoading" />
+        <ContractOriginalFields v-if="dialogVisible" :key="currentId ?? 'new'" ref="originalFields"
+          :original-files="editingOriginals" :disabled="submitLoading" />
         <el-form-item label="备注">
           <el-input v-model="form.description" type="textarea" :rows="3" placeholder="请输入备注" />
         </el-form-item>
@@ -364,6 +366,7 @@ const handleReset = () => {
 }
 
 const handleAdd = () => {
+  if (submitLoading.value) return
   currentId.value = null
   dialogTitle.value = '新增合同'
   Object.assign(form, newForm())
@@ -373,11 +376,12 @@ const handleAdd = () => {
 }
 
 const handleEdit = (row) => {
+  if (submitLoading.value) return
   currentId.value = row.id
   dialogTitle.value = '编辑合同'
   const defaults = newForm()
   for (const key of Object.keys(defaults)) form[key] = row[key] ?? defaults[key]
-  editingOriginals.value = row.originals
+  editingOriginals.value = row.original_files
   saveError.value = ''
   dialogVisible.value = true
 }
@@ -396,11 +400,14 @@ const handleSubmit = async () => {
   submitLoading.value = true
   saveError.value = ''
   try {
+    const fields = originalFields.value
+    const contractId = currentId.value
     if (!await formRef.value.validate().catch(() => false)) return
-    const changes = await originalFields.value.uploadChanges()
-    if (!changes) return
+    if (fields !== originalFields.value || !fields) return
+    const changes = await fields.uploadChanges()
+    if (!changes || fields !== originalFields.value) return
     const payload = { ...form, ...changes }
-    const res = currentId.value ? await updateContract(currentId.value, payload) : await createContract(payload)
+    const res = contractId ? await updateContract(contractId, payload) : await createContract(payload)
     if (res?.code !== 200) throw new Error('合同未保存')
     ElMessage.success(currentId.value ? '更新成功' : '创建成功')
     dialogVisible.value = false
@@ -499,6 +506,9 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+:global(.contract-entry-dialog) { display:flex; flex-direction:column; max-height:calc(100dvh - 24px); }
+:global(.contract-entry-dialog > .el-dialog__body) { min-height:0; overflow-y:auto; }
+:global(.contract-entry-dialog > .el-dialog__header), :global(.contract-entry-dialog > .el-dialog__footer) { flex:none; }
 .card-header {
   display: flex;
   justify-content: space-between;

@@ -8,7 +8,8 @@
         <div class="fan-track">
           <button v-for="(record, i) in slabs" :key="record?.id ?? 'summary'" type="button"
             class="doc-card fan-card folio-cover" :data-slot="i"
-            :class="{ 'is-hero': i === 0, 'is-selected': i === selectedSlot, 'accent-green': record && record.id === accentId, 'is-hover': i === hover }"
+            :class="{ 'is-hero': !record, 'is-selected': i === selectedSlot, 'is-hover': i === hover }"
+            :aria-pressed="record ? i === selectedSlot : undefined"
             :aria-current="i === selectedSlot ? 'true' : undefined"
             :aria-label="record ? '选择' + record.title : '查看台账表格'" :tabindex="i === 0 || i === selectedSlot ? 0 : -1">
             <span class="doc-slab">
@@ -21,6 +22,9 @@
                   <span class="hero-cap">本页合同</span>
                 </span>
                 <template v-else>
+                  <span v-if="i === selectedSlot" class="selected-header" aria-hidden="true">
+                    <span class="selected-number">{{ record.number }}</span><span class="selection-check">✓</span>
+                  </span>
                   <span class="doc-page" aria-hidden="true">
                     <span class="page-head" :style="{ width: (52 + record.title.length % 4 * 9) + '%' }"></span>
                     <span class="page-lines">
@@ -51,7 +55,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({
   records: { type: Array, required: true },
@@ -73,37 +77,34 @@ const tipText = computed(() => {
   const r = hoverRecord.value
   return r ? [r.category, r.status, r.party, r.due].filter(Boolean).join(' · ') : ''
 })
-const accentId = computed(() => {
-  const now = new Date()
-  const today = [now.getFullYear(),pad(now.getMonth() + 1),pad(now.getDate())].join('-')
-  let nearest = null
-  for (const r of props.records) {
-    if (['active','生效中'].includes(r.status) && r.due >= today && (!nearest || r.due < nearest.due)) nearest = r
-  }
-  return nearest?.id
-})
 
 const DEG = Math.PI / 180
 const PERSPECTIVE = 5200
-const layout = { width: 0, height: 0, scale: 1, step: 0, heroX: 0, deckX: 0 }
+const layout = { width: 0, height: 0, scale: 1, step: 0, opening: 0, heroX: 0, deckX: 0 }
 let cards = [], frame = 0, previousTime = 0, time = 0, cursor = 1
 let tiltX = 0, tiltY = 0, aimX = 0, aimY = 0
 const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
 let resizeObserver
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n))
 
-// The same pose and ray-plane inverse drive painting, hit testing and the tip anchor.
-function poseAt(i, hoverAmt, focusAmt, part = true) {
+// Project the rendered pose to keep the fan centered and the tooltip anchored.
+function poseAt(i, hoverAmt, focusAmt, keepInside = true) {
   const hero = i === 0, rank = Math.max(0, i - 1)
-  let x = hero ? layout.heroX : layout.deckX + rank * layout.step + focusAmt * .62 * layout.step
-  const d = i - cursor
-  if (!hero && part && Math.abs(d) > .5 && Math.abs(d) <= 2.5) x += .34 / d * layout.step
+  // Reserve room for the opened cover. The exposed edges on either side stay clickable.
+  const opening = layout.opening * clamp((i - cursor + 1) / 2, 0, 1)
+  let x = hero ? layout.heroX : layout.deckX + rank * layout.step + opening
   const drift = motion.matches ? 0 : Math.sin(time * .5 + i * .55) * 1.6
-  const y = layout.height * .495 + drift + (hero ? -30 : 8 + rank * 1.2) * layout.scale - hoverAmt * 8 - focusAmt * 22
-  const z = (hero ? 56 : -rank * 9) + hoverAmt * 26 + focusAmt * 120
-  const yaw = (hero ? 28 : 66) - hoverAmt * 6 - focusAmt * 22 + tiltY * 3.5 + (motion.matches ? 0 : Math.sin(time * .18) * .5)
+  const lift = cards.length > 2 ? 45 : 22
+  const y = layout.height * .495 + drift + (hero ? -30 : 8 + rank * 1.2 - focusAmt * lift) * layout.scale - hoverAmt * 5
+  const z = (hero ? 56 : -rank * 9) + hoverAmt * 20 + focusAmt * 160
+  const yaw = (hero ? 28 : 66) - hoverAmt * (1-focusAmt) * 5 - focusAmt * 33 + tiltY * 3.5 + (motion.matches ? 0 : Math.sin(time * .18) * .5)
   const pitch = -8 + tiltX * 2.2 + (motion.matches ? 0 : Math.sin(time * .22) * .3)
-  return { x,y,z,yaw,pitch, scale: layout.scale * (1 + hoverAmt * .03 + focusAmt * .1),
+  const scale = layout.scale * (1 + hoverAmt * .03 + focusAmt * .1)
+  if (keepInside && !hero && focusAmt > 0) {
+    const inset = cards[i].width * scale * Math.cos(yaw * DEG) / 2 + 10 * scale
+    x = clamp(x, inset, layout.width - inset)
+  }
+  return { x,y,z,yaw,pitch, scale,
     cosY: Math.cos(yaw * DEG), sinY: Math.sin(yaw * DEG), cosX: Math.cos(pitch * DEG), sinX: Math.sin(pitch * DEG) }
 }
 function project(p, px, py) {
@@ -115,44 +116,22 @@ function project(p, px, py) {
   return { x: (x + p.x - layout.width / 2) * ratio + layout.width / 2,
            y: (y + p.y - layout.height / 2) * ratio + layout.height / 2 }
 }
-function depthAt(card, sx, sy) {
-  const p = card.pose
-  if (!p) return null
-  const a = p.cosY, b = p.sinY * p.sinX, c = p.cosX, d = -p.sinY * p.cosX, e = p.sinX
-  const m00 = -sx*d - PERSPECTIVE*a, m01 = -sx*e
-  const m10 = -sy*d - PERSPECTIVE*b, m11 = -sy*e - PERSPECTIVE*c
-  const det = m00*m11 - m01*m10
-  if (Math.abs(det) < .000001) return null
-  const r0 = PERSPECTIVE * (p.x - layout.width / 2) - sx * (PERSPECTIVE - p.z)
-  const r1 = PERSPECTIVE * (p.y - layout.height / 2) - sy * (PERSPECTIVE - p.z)
-  const px = (r0*m11 - m01*r1)/det, py = (m00*r1 - r0*m10)/det
-  if (Math.abs(px) > card.width * p.scale / 2 || Math.abs(py) > card.height * p.scale / 2) return null
-  return d * px + e * py + p.z
-}
-function pickAt(event) {
-  const rect = stage.value.getBoundingClientRect()
-  const sx = event.clientX - rect.left - layout.width/2, sy = event.clientY - rect.top - layout.height/2
-  let best = -1, bestDepth = -Infinity
-  cards.forEach((card, i) => {
-    const depth = depthAt(card,sx,sy)
-    if (depth != null && depth > bestDepth) { best = i; bestDepth = depth }
-  })
-  return best
-}
 function measure() {
   const rect = stage.value.getBoundingClientRect()
   layout.width = rect.width; layout.height = rect.height
   const hw = 248 * Math.cos(28 * DEG), dw = 204 * Math.cos(66 * DEG)
   const n = Math.max(3, cards.length)
-  const span = hw + dw * .58 * (n - 2) + dw / 2
+  const opening = cards.length > 2 ? 204 * Math.cos(33 * DEG) - dw : 0
+  const span = hw + dw * .58 * (n - 2) + dw / 2 + opening
   layout.scale = clamp(Math.min(rect.height * .6 / 236, (rect.width - 44) / span), .30, 1.45)
   layout.step = dw * layout.scale * .58
+  layout.opening = opening * layout.scale
   layout.heroX = (rect.width - span * layout.scale) / 2 + hw * layout.scale / 2
   layout.deckX = layout.heroX + hw * layout.scale / 2
   for (let pass=0; cards.length && pass<2; pass++) {
     let left=Infinity, right=-Infinity
     cards.forEach((card,i) => {
-      const p=poseAt(i,0,0,false), w=card.width*p.scale/2, h=card.height*p.scale/2
+      const p=poseAt(i,0,i===selectedSlot.value?1:0,false), w=card.width*p.scale/2, h=card.height*p.scale/2
       for (const px of [-w,w]) for (const py of [-h,h]) {
         const {x}=project(p,px,py)
         left=Math.min(left,x); right=Math.max(right,x)
@@ -168,7 +147,6 @@ function syncCards() {
   cards = [...stage.value.querySelectorAll('.fan-card')].map((el,i) =>
     old.get(el) || { el, width:i?204:248, height:i?236:208, hover:0, focus:0, pose:null })
   hover.value = -1
-  hoverPoint = null
   cursor = selectedSlot.value
   measure()
 }
@@ -204,19 +182,15 @@ function choose(index) {
 }
 function step(delta) { choose(current.value+delta) }
 
-let hoverPoint = null
 let drag = null
 let pendingButton = null
 let wheelAcc = 0
 function startDrag(event) {
   if (event.button !== 0 || !event.isPrimary || drag) return
-  // A card can move under a stationary pointer while the hover animation settles.
-  const samePoint = event.pointerType !== 'touch' && hoverPoint?.pointer === event.pointerId
-    && hoverPoint.x === event.clientX && hoverPoint.y === event.clientY
-  const slot = samePoint && hover.value >= 0 ? hover.value : pickAt(event)
+  // Freeze the visible surface that received the press before capturing the pointer for dragging.
   pendingButton = null
   drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, steps: 0,
-    moved: false, button: cards[slot]?.el }
+    moved: false, button: event.target.closest('.fan-card') }
   stage.value.setPointerCapture(event.pointerId)
 }
 function beyondTap(event) {
@@ -231,11 +205,11 @@ function movePointer(event) {
     const steps=-Math.round((event.clientX-drag.x)/Math.max(24,layout.step*.6))
     if (steps!==drag.steps) { step(steps-drag.steps); drag.steps=steps }
   } else if (event.pointerType !== 'touch') {
-    hover.value=pickAt(event)
-    hoverPoint = { pointer: event.pointerId, x: event.clientX, y: event.clientY }
+    const button=event.target.closest('.fan-card')
+    hover.value=button ? Number(button.dataset.slot) : -1
   }
 }
-function leaveStage() { aimX=0; aimY=0; hover.value=-1; hoverPoint=null }
+function leaveStage() { aimX=0; aimY=0; hover.value=-1 }
 function endDrag(event) {
   if (!drag || drag.pointer!==event.pointerId) return
   pendingButton = !drag.moved && !beyondTap(event) ? drag.button : null
@@ -266,15 +240,20 @@ function wheel(event) {
   wheelAcc+=delta
   if (Math.abs(wheelAcc)>=90) { step(wheelAcc>0?1:-1); wheelAcc=0 }
 }
-function handleKey(event) {
+async function handleKey(event) {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || !props.records.length) return
   if (event.target.closest?.('input,textarea,select,[contenteditable="true"],[role="combobox"],[role="dialog"],.el-popper')) return
   if ([...document.querySelectorAll('[role="dialog"]')].some(el=>el.getClientRects().length)) return
   if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return
   event.preventDefault()
+  const followCover = event.target.matches?.('.fan-card,.folio-deck')
   if (event.key==='Home') choose(0)
   else if (event.key==='End') choose(props.records.length-1)
   else step(event.key==='ArrowRight'?1:-1)
+  if (followCover) {
+    await nextTick()
+    stage.value?.querySelector('.fan-card.is-selected')?.focus({ preventScroll:true })
+  }
 }
 watch(() => slabs.value.map(r => r?.id ?? 'hero').join('/'), syncCards, {flush:'post'})
 onMounted(() => {

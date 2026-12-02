@@ -139,6 +139,7 @@ def write_verified_backup(source_file, directory):
     write_database_snapshot(snapshot)
     with closing(sqlite3.connect(snapshot)) as target:
         keys = target.execute("""SELECT storage_key FROM attachments UNION
+            SELECT storage_key FROM contract_original_files UNION
             SELECT attachment_path FROM contracts WHERE COALESCE(attachment_path, '') != '' UNION
             SELECT electronic_attachment_path FROM contracts WHERE COALESCE(electronic_attachment_path, '') != '' UNION
             SELECT scan_attachment_path FROM contracts WHERE COALESCE(scan_attachment_path, '') != ''""").fetchall()

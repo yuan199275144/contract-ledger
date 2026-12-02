@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory)][string]$PayloadDir,
     [Parameter(Mandatory)][string]$OutputDir,
-    [ValidatePattern('^\d+\.\d+\.\d+(\.\d+)?$')][string]$Version = '1.1.7',
+    [ValidatePattern('^\d+\.\d+\.\d+(\.\d+)?$')][string]$Version = '1.1.8',
     [string]$IsccPath
 )
 

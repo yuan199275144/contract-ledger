@@ -4,6 +4,7 @@
 """
 import hashlib
 from contextlib import closing
+from .attachments import prepare_original_files
 from .contract_history import prepare_contract_history
 from .database import BACKUP_DIR, DATA_DIR, DESKTOP_TOKEN, UPLOAD_DIR, get_db_connection
 
@@ -134,6 +135,7 @@ def create_tables(conn):
         LEFT JOIN attachments old ON old.storage_key = c.attachment_path
         LEFT JOIN attachments electronic ON electronic.storage_key = stored.electronic_attachment_path
         LEFT JOIN attachments scan ON scan.storage_key = stored.scan_attachment_path''')
+    prepare_original_files(conn)
 
     # 创建系统设置表
     cursor.execute('''

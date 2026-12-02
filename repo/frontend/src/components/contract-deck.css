@@ -110,7 +110,7 @@
   );
 }
 
-.accent-green .doc-face {
+.is-selected .doc-face {
   background:
     linear-gradient(
       174deg,
@@ -129,7 +129,7 @@
     inset 0 26px 44px rgba(224, 255, 238, 0.16),
     0 0 30px rgba(52, 226, 130, 0.22);
 }
-.accent-green .doc-face::after {
+.is-selected .doc-face::after {
   background:
     linear-gradient(90deg, rgba(226,255,238,0.9) 0, rgba(180,255,214,0.22) 4px, transparent 14px),
     linear-gradient(270deg, rgba(170,255,208,0.44) 0, transparent 12px),
@@ -144,7 +144,7 @@
   background: linear-gradient(180deg, rgba(120,136,156,0.3), rgba(12,15,20,0.7));
   box-shadow: inset 0 0 0 1px rgba(255,255,255,0.1);
 }
-.accent-green .doc-back {
+.is-selected .doc-back {
   background: linear-gradient(180deg, rgba(30,150,86,0.36), rgba(2,40,18,0.72));
 }
 
@@ -157,7 +157,7 @@
     rgba(34, 40, 50, 0.6)
   );
 }
-.accent-green .doc-side {
+.is-selected .doc-side {
   background: linear-gradient(
     180deg,
     rgba(226, 255, 240, 0.84),
@@ -191,7 +191,7 @@
     rgba(120, 136, 158, 0.42)
   );
 }
-.accent-green .side-t {
+.is-selected .side-t {
   background: linear-gradient(
     180deg,
     rgba(238, 255, 246, 0.96),
@@ -269,12 +269,12 @@
   color: rgba(255,255,255,0.62);
   white-space: nowrap;
 }
-.accent-green .doc-label { color: rgba(240,255,246,0.92); }
+.is-selected .doc-label { color: rgba(240,255,246,0.92); }
 /* On the vivid card the page reads as dark ink, not as light. */
-.accent-green .page-head { background: rgba(0, 72, 32, 0.62); }
-.accent-green .page-lines i { background: rgba(0, 78, 36, 0.56); }
-.accent-green .doc-people svg { fill: rgba(228,255,240,0.82); }
-.accent-green .doc-people b { color: rgba(232,255,242,0.88); }
+.is-selected .page-head { background: rgba(0, 72, 32, 0.62); }
+.is-selected .page-lines i { background: rgba(0, 78, 36, 0.56); }
+.is-selected .doc-people svg { fill: rgba(228,255,240,0.82); }
+.is-selected .doc-people b { color: rgba(232,255,242,0.88); }
 
 .fan-card {
   position: absolute;
@@ -286,27 +286,44 @@
   cursor: pointer;
 }
 /* Hover only previews; selection is what gets the rim light and the glow. */
-.fan-card.is-hover .doc-face {
-  box-shadow:
-    inset 0 0 0 1px rgba(255,255,255,0.3),
-    inset 0 24px 36px rgba(255,255,255,0.07);
+.fan-card.is-hover:not(.is-selected) .doc-face {
+  box-shadow: inset 0 0 0 1px #ffffffe0, inset 0 20px 34px #ffffff1a;
 }
 .fan-card.is-selected .doc-face {
-  box-shadow:
-    inset 0 0 0 1px rgba(255,255,255,0.46),
-    inset 0 26px 40px rgba(255,255,255,0.13),
-    0 0 30px rgba(150,205,255,0.16);
+  box-shadow: inset 0 0 0 2px #b5ffdee8, inset 0 22px 40px #deffec29,
+    0 0 14px #63ffb34a, 0 9px 32px #063b2b7a;
 }
-.fan-card.accent-green.is-hover .doc-face {
-  box-shadow:
-    inset 0 0 0 1px rgba(210,255,230,0.5),
-    inset 0 24px 36px rgba(224,255,238,0.1);
+.selected-header {
+  position:absolute; top:8%; left:12%; right:10%; display:flex; gap:6px;
+  align-items:center; justify-content:space-between; color:#f1fff7; pointer-events:none;
 }
-.fan-card.accent-green.is-selected .doc-face {
-  box-shadow:
-    inset 0 0 0 1px rgba(214,255,232,0.68),
-    inset 0 26px 40px rgba(224,255,238,0.16),
-    0 0 38px rgba(52,226,130,0.3);
+.selected-number {
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font:600 11px/1.4 var(--num); letter-spacing:.04em; text-shadow:0 1px 3px #003923;
+}
+.selection-check {
+  flex:none; display:grid; place-items:center; width:19px; height:19px;
+  border-radius:50%; background:#073e2da6; border:1px solid #c0ffddc7; font:700 13px/1 var(--num);
+}
+.fan-card.is-selected .doc-page { top:26%; bottom:38%; }
+.fan-card.is-selected .doc-people { bottom:26%; }
+.fan-card.is-selected .doc-label {
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  white-space:normal; overflow-wrap:anywhere; font-size:15px; line-height:1.22;
+  font-weight:650; color:#f2fff7; text-shadow:0 1px 3px #003125;
+}
+.fan-card.is-selected .doc-sheen::after {
+  content:""; position:absolute; inset:-28%; pointer-events:none;
+  background:linear-gradient(112deg, transparent 40%, #dcfff020 46%, #eaffff85 50%, transparent 57%);
+  animation:folio-select-sweep 600ms ease-out both;
+}
+@keyframes folio-select-sweep {
+  from { transform:translateX(-85%); opacity:0; }
+  20% { opacity:.9; }
+  to { transform:translateX(85%); opacity:0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fan-card.is-selected .doc-sheen::after { animation:none; opacity:0; }
 }
 
 /* The live contract summary occupies the original project-summary slab. */

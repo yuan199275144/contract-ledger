@@ -108,11 +108,20 @@ class PartnerUpdate(BaseModel):
     status: Optional[int] = None
 
 # 合同模型
-class ContractCreate(BaseModel):
-    contract_no: str
+class OriginalAdditions(BaseModel):
+    model_config = {'extra': 'forbid'}
+    electronic: List[str] = Field(default_factory=list)
+    scan: List[str] = Field(default_factory=list)
+
+class ContractAttachments(BaseModel):
     attachment_path: Optional[str] = None
     electronic_attachment_path: Optional[str] = None
     scan_attachment_path: Optional[str] = None
+    original_additions: OriginalAdditions = Field(default_factory=OriginalAdditions)
+    original_removals: List[str] = Field(default_factory=list)
+
+class ContractCreate(ContractAttachments):
+    contract_no: str
     name: str
     category_id: int
     partner_id: Optional[int] = None
@@ -122,10 +131,7 @@ class ContractCreate(BaseModel):
     expire_date: Optional[str] = None
     description: Optional[str] = None
 
-class ContractUpdate(BaseModel):
-    attachment_path: Optional[str] = None
-    electronic_attachment_path: Optional[str] = None
-    scan_attachment_path: Optional[str] = None
+class ContractUpdate(ContractAttachments):
     name: Optional[str] = None
     category_id: Optional[int] = None
     partner_id: Optional[int] = None
